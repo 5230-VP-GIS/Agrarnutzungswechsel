@@ -21,7 +21,7 @@ library(sf)
 pfad_areal <- here::here("data", "arealstatistik-zeitreihe_2056.gpkg")
 pfad_kultur <- here::here("data", "Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg")
 pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
-pfad_klassen <- here::here("Dokumentation", "Klassifikation_Nutzungskategorien.csv")
+pfad_klassen <- here::here("data", "Klassifikation_Nutzungskategorien.csv")
 pfad_ausgabe <- here::here("data", "Arealstatistik_Kulturflaechen.gpkg")
 
 layer <- grep("^lw_nutzungsflaechen_[0-9]{4}_f$", st_layers(pfad_kultur)$name, value = TRUE)
