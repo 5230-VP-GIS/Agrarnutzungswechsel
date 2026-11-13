@@ -1,6 +1,8 @@
 # Kulturflächen-Attribute auf die Punkte der Arealstatistik übertragen (Kanton Zürich).
 # Ergebnis: eine Zeile pro Arealstatistik-Punkt, alle Arealstatistik-Spalten plus je
-# Jahr {jahr}_gis_nr, {jahr}_blw_nr und {jahr}_blw_name sowie mind_einmal_kulturflaeche
+# Jahr {jahr}_gis_nr, {jahr}_blw_nr, {jahr}_blw_name, {jahr}_Erscheinung, {jahr}_Dauer und
+# {jahr}_Fruchtfolge (alle vier über blw_nr aus Kulturflaechen_Nutzungskategorien_zugeordnet.csv) sowie anz_Jahre_Kulturfläche (Anzahl Jahre in einer
+# Kulturfläche) und mind_einmal_kulturflaeche
 # (TRUE = Punkt lag in mindestens einem Jahr in einer Kulturfläche).
 #
 # Die Punkte werden jedes Jahr mit den Originalflächen genau dieses Jahres verschnitten,
@@ -18,17 +20,19 @@
 
 library(sf)
 
-pfad_areal <- here::here("data", "arealstatistik-zeitreihe_2056.gpkg")
+pfad_areal <- here::here("data", "ag-b-00.03-37-area-current-gpkg(1).gpkg")
 pfad_kultur <- here::here("data", "Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg")
 pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
-pfad_klassen <- here::here("data", "Klassifikation_Nutzungskategorien.csv")
+pfad_klassen <- here::here("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_ausgabe <- here::here("data", "Arealstatistik_Kulturflaechen.gpkg")
 
 layer <- grep("^lw_nutzungsflaechen_[0-9]{4}_f$", st_layers(pfad_kultur)$name, value = TRUE)
 jahre <- sort(as.integer(gsub("[^0-9]", "", layer)))
 
 klassen <- read.csv2(pfad_klassen, fileEncoding = "UTF-8-BOM", colClasses = "character")
-ueberlagernd <- klassen$blw_nr[startsWith(klassen$lbv_gruppe, "Überlagernd")]
+klassen$blw_nr <- as.integer(klassen$blw_nr)
+stopifnot(!anyNA(klassen$blw_nr), !anyDuplicated(klassen$blw_nr))
+ueberlagernd <- klassen$blw_nr[grepl("überlagern", klassen$Erscheinung)]
 stopifnot(length(ueberlagernd) > 0)
 
 print("script running...")
@@ -56,7 +60,7 @@ for (jahr in jahre) {
   gdal_utils(
     "vectortranslate", pfad_kultur, temp,
     options = c(
-      "-select", "gis_nr,blw_nr,blw_name", "-nlt", "CONVERT_TO_LINEAR",
+      "-select", "gis_nr,blw_nr", "-nlt", "CONVERT_TO_LINEAR",
       sprintf("lw_nutzungsflaechen_%d_f", jahr)
     )
   )
@@ -68,7 +72,7 @@ for (jahr in jahre) {
 
   # Bei mehreren Treffern die massgebende Fläche bestimmen
   flaeche <- as.numeric(st_area(f))
-  ist_ueberlagernd <- f$blw_nr %in% ueberlagernd
+  ist_ueberlagernd <- as.integer(f$blw_nr) %in% ueberlagernd
   auswahl <- rep(NA_integer_, length(treffer))
   anzahl <- lengths(treffer)
   auswahl[anzahl == 1] <- unlist(treffer[anzahl == 1])
@@ -78,7 +82,18 @@ for (jahr in jahre) {
 
   punkte[[paste0(jahr, "_gis_nr")]] <- f$gis_nr[auswahl]
   punkte[[paste0(jahr, "_blw_nr")]] <- f$blw_nr[auswahl]
-  punkte[[paste0(jahr, "_blw_name")]] <- f$blw_name[auswahl]
+
+  # Kategorien aus der Zuordnungstabelle über blw_nr anhängen
+  k <- match(as.integer(f$blw_nr[auswahl]), klassen$blw_nr)
+  fehlend <- unique(f$blw_nr[auswahl][!is.na(auswahl) & is.na(k)])
+  if (length(fehlend) > 0) {
+    warning(sprintf("%d: blw_nr ohne Zuordnung: %s", jahr, paste(fehlend, collapse = ", ")))
+  }
+  for (attr in c("blw_name", "Erscheinung", "Dauer", "Fruchtfolge")) {
+    werte <- klassen[[attr]][k]
+    werte[werte == ""] <- NA
+    punkte[[paste0(jahr, "_", attr)]] <- werte
+  }
 
   kontrolle[[as.character(jahr)]] <- data.frame(
     jahr = jahr, flaechen = nrow(f), punkte_mit_flaeche = sum(anzahl > 0),
@@ -96,6 +111,12 @@ cat("Punkte nach Anzahl verschiedener gis_nr über die Jahre:\n")
 print(table(verschiedene))
 
 punkte$mind_einmal_kulturflaeche <- verschiedene > 0
+
+# Anzahl Jahre, in denen der Punkt in einer Kulturfläche lag
+punkte$anz_Jahre_Kulturfläche <- rowSums(!is.na(st_drop_geometry(punkte)[gis_spalten]))
+cat("Punkte nach Anzahl Jahre in einer Kulturfläche:
+")
+print(table(punkte$anz_Jahre_Kulturfläche))
 cat(sprintf("Mindestens einmal Kulturfläche: %d Punkte
 ", sum(punkte$mind_einmal_kulturflaeche)))
 
