@@ -17,7 +17,7 @@ pfad_ausgabe <- here::here("data", "Kulturflaechen_aggregiert.gpkg")
 layer <- grep("^lw_nutzungsflaechen_[0-9]{4}_f$", st_layers(pfad_kultur)$name, value = TRUE)
 jahre <- sort(as.integer(gsub("[^0-9]", "", layer)), decreasing = TRUE)
 
-print(running script...)
+print("running script...")
 
 # Kantonsgrenze -------------------------------------------------------------------
 kanton <- st_read(
