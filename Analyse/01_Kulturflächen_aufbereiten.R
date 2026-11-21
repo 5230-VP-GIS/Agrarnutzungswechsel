@@ -1,5 +1,6 @@
 # Kulturflächen aller Jahre pro gis_nr zusammenfassen:
-# Eine Zeile pro gis_nr, je Jahr die Spalten {jahr}_blw_nr und {jahr}_blw_name.
+# Eine Zeile pro gis_nr, je Jahr die Spalten {jahr}_blw_nr, {jahr}_blw_name und
+# {jahr}_farm_id (Betriebsnummer, kann zwischen den Jahren wechseln).
 # NA = gis_nr war in diesem Jahr nicht erfasst.
 #
 # Pro Jahr werden nur Flächen berücksichtigt, die vollständig im Kanton Zürich
@@ -17,7 +18,7 @@ pfad_ausgabe <- here::here("data", "Kulturflaechen_aggregiert.gpkg")
 layer <- grep("^lw_nutzungsflaechen_[0-9]{4}_f$", st_layers(pfad_kultur)$name, value = TRUE)
 jahre <- sort(as.integer(gsub("[^0-9]", "", layer)), decreasing = TRUE)
 
-print(running script...)
+cat("running script...\n")
 
 # Kantonsgrenze -------------------------------------------------------------------
 kanton <- st_read(
@@ -39,7 +40,7 @@ for (jahr in jahre) {
   gdal_utils(
     "vectortranslate", pfad_kultur, temp,
     options = c(
-      "-select", "gis_nr,blw_nr,blw_name", "-nlt", "CONVERT_TO_LINEAR",
+      "-select", "gis_nr,blw_nr,blw_name,farm_id","-nlt", "CONVERT_TO_LINEAR",
       sprintf("lw_nutzungsflaechen_%d_f", jahr)
     )
   )
@@ -67,6 +68,7 @@ for (jahr in sort(jahre)) {
   zeile <- match(ergebnis$gis_nr, d$gis_nr)
   ergebnis[[paste0(jahr, "_blw_nr")]] <- d$blw_nr[zeile]
   ergebnis[[paste0(jahr, "_blw_name")]] <- d$blw_name[zeile]
+  ergebnis[[paste0(jahr, "_farm_id")]] <- d$farm_id[zeile]
 }
 
 # Kontrolle und Speichern ---------------------------------------------------------
