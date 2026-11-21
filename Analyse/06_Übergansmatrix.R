@@ -398,11 +398,11 @@ print(plot_rueckwaerts)
 
 # 11. Ergebnisse speichern --------------------------------
 # Ausgabeordner definieren
-pfad_ausgabe_vis <- here::here("Visualisierungen", "Uebergangsmatrizen")
+pfad_ausgabe_vis <- here::here("Visualisierungen")
 pfad_ausgabe_csv <- here::here("Analyse", "Uebergangsmatrizen")
 
 # Ordner erstellen, falls noch nicht vorhanden
-dir.create(pfad_ausgabe_vis,recursive = TRUE,showWarnings = FALSE)
+# dir.create(pfad_ausgabe_vis,recursive = TRUE,showWarnings = FALSE)
 dir.create(pfad_ausgabe_csv,recursive = TRUE,showWarnings = FALSE)
 
 # Matrizen als csv und rds speichern 
@@ -426,7 +426,7 @@ saveRDS(
 # Vorwärtsmatrix als PNG speichern
 ggsave(
   filename = file.path(
-    pfad_ausgabe_vis, "Heatmap_vorwaerts.png"),
+    pfad_ausgabe_vis, "Matrix_vorwaerts.png"),
   plot = plot_vorwaerts,
   width = 25,
   height = 20,
@@ -445,7 +445,7 @@ saveRDS(
 # Rückwärtsmatrix als PNG speichern
 ggsave(
   filename = file.path(
-    pfad_ausgabe_vis, "Heatmap_rueckwaerts.png"),
+    pfad_ausgabe_vis, "Matrix_rueckwaerts.png"),
   plot = plot_rueckwaerts,
   width = 25,
   height = 20,
