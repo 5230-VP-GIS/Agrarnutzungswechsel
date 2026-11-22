@@ -20,7 +20,7 @@
 
 library(sf)
 
-pfad_areal <- here::here("data", "Arealstatistik-zeitreihe_2056.gpkg")
+pfad_areal <- here::here("data", "Arealstatistik_gesamt_2056.gpkg") # aus 01_Arealstatistik_aufbereiten.R
 pfad_kultur <- here::here("data", "Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg")
 pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
 pfad_klassen <- here::here("Analyse", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
