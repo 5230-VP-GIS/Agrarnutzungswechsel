@@ -60,7 +60,7 @@ print(head(prognose_beispiel, 10))
 # Kontrolle: Summe der Wahrscheinlichkeiten
 sum(prognose_beispiel$Wahrscheinlichkeit)
 
-# 4. Markov-Funktion erstellen ---------------------------
+# 4. Markov-Funktion erstellen -------------------------------------------------
 markov_rueckwaerts <- function(blw_code, matrix) {
   
   # BLW-Code in Zeichenkette umwandeln
@@ -135,7 +135,7 @@ markov_prognose(513, matrix_rueckwaerts)
 markov_prognose(521, matrix_rueckwaerts)
 markov_prognose(613, matrix_rueckwaerts)
 
-# 7. Prognoseunsicherheit bestimmen -----------------------
+# 7. Prognoseunsicherheit bestimmen --------------------------------------------
 markov_unsicherheit <- function(blw_code, matrix) {
   
   # Vollständige Wahrscheinlichkeitsverteilung berechnen
@@ -194,7 +194,7 @@ markov_unsicherheit(613, matrix_rueckwaerts)
 # Nicht berechenbare Kultur
 markov_unsicherheit(590, matrix_rueckwaerts)
 
-# 8. Modellfunktionen speichern --------------------------
+# 8. Modellfunktionen speichern ------------------------------------------------
 pfad_modell <- here::here(
   "Analyse", "08_Markov_Funktionen.R")
 

@@ -97,17 +97,6 @@ uebergaenge |>
   head(20)
 # 5. Kulturarten untersuchen und filtern -------------------
 # 5.1 Häufigkeit der einzelnen Kulturarten
-# Kulturen, die nur als Ausgangskultur vorkommen
-setdiff(
-  rownames(matrix_absolut),
-  colnames(matrix_absolut))
-
-# Kulturen, die nur als Folgekultur vorkommen
-setdiff(
-  colnames(matrix_absolut),
-  rownames(matrix_absolut))
-
-# Häufigkeit der einzelnen Kulturarten
 kultur_haeufigkeit <- daten_long |>
   filter(!is.na(BLW_Code)) |>
   count(BLW_Code, sort = TRUE) |>
@@ -287,6 +276,16 @@ all(
 all(
   abs(colSums(matrix_rueckwaerts) - 1) < 1e-10,
   na.rm = TRUE)
+
+# Kulturen, die nur als Ausgangskultur vorkommen
+setdiff(
+  rownames(matrix_absolut),
+  colnames(matrix_absolut))
+
+# Kulturen, die nur als Folgekultur vorkommen
+setdiff(
+  colnames(matrix_absolut),
+  rownames(matrix_absolut))
 
 # 10. Visualisierung der Übergangsmatrizen -------------------------------------
 # 10.1 Häufigste relevante Kulturarten bestimmen
