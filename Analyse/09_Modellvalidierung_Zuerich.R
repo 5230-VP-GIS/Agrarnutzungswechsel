@@ -28,7 +28,7 @@ source(here::here("Analyse", "07_Markov_Funktionen.R"))
 # Validierungsjahr festlegen
 validierungsjahr <- 2021
 
-# 3. Trainings- und Validierungsdaten ------------------------------------------
+# 2. Trainings- und Validierungsdaten ------------------------------------------
 # Alle Übergänge ohne Beteiligung des Validierungsjahres
 trainingsdaten <- uebergaenge |>
   filter(
@@ -49,7 +49,7 @@ nrow(validierungsdaten)
 trainingsdaten |>
   count(Jahr, Jahr_nachher)
 
-# 4. Rückwärtsmatrix aus Trainingsdaten berechnen --------
+# 3. Rückwärtsmatrix aus Trainingsdaten berechnen ------------------------------
 # Kulturcodes der Trainingsdaten bestimmen
 kulturcodes_training <- sort(unique(c(
   trainingsdaten$Kultur_vorher,
@@ -81,8 +81,8 @@ all(
   abs(colSums(matrix_training_rueckwaerts) - 1) < 1e-10,
   na.rm = TRUE)
 
-# 5. Kulturarten für 2021 prognostizieren --------------------------------------
-# 5.1 Unterschiedliche Kulturcodes von 2022 bestimmen
+# 4. Kulturarten für 2021 prognostizieren --------------------------------------
+# 4.1 Unterschiedliche Kulturcodes von 2022 bestimmen
 codes_2022 <- sort(unique(
   validierungsdaten$Kultur_nachher))
 
@@ -99,7 +99,7 @@ prognosen <- bind_rows(
 # Ergebnis kontrollieren
 head(prognosen, 15)
 
-# 5.2 Prognosen ins Wide-Format bringen
+# 4.2 Prognosen ins Wide-Format bringen
 prognosen_wide <- prognosen |>
   filter(!is.na(Rang)) |>
   select(
@@ -115,7 +115,7 @@ prognosen_wide <- prognosen |>
 
 View(prognosen_wide)
 
-# 5.3 Prognosen mit Validierungsdaten verknüpfen
+# 4.3 Prognosen mit Validierungsdaten verknüpfen
 validierung <- validierungsdaten |>
   rename(
     Kultur_2021 = Kultur_vorher,
@@ -130,7 +130,7 @@ View(validierung)
 # Anzahl Punkte kontrollieren
 nrow(validierung)
 
-# 6. Prognosen mit tatsächlichen Kulturen vergleichen --------------------------
+# 5. Prognosen mit tatsächlichen Kulturen vergleichen --------------------------
 validierung <- validierung |>
   mutate(
     # Prüfen, ob eine Prognose möglich war
@@ -148,7 +148,7 @@ validierung <- validierung |>
     Treffer_Top3 = Treffer_Top2 |
       coalesce(Kultur_2021 == Prognose_BLW_3, FALSE))
 
-# 7. Referenzmodell berechnen --------------------------------------------------
+# 6. Referenzmodell berechnen --------------------------------------------------
 # Das Referenzmodell geht davon aus, dass sich die Kultur zwischen 2021 und 2022 nicht verändert hat.
 # so kann validiert werden, ob das Markov-Modell gegenüber dieser einfachen Annahme tatsächlich einen Mehrwert bietet.
 validierung <- validierung |>
@@ -156,7 +156,7 @@ validierung <- validierung |>
     Prognose_Referenz = Kultur_2022,
     Treffer_Referenz = Kultur_2021 == Prognose_Referenz)
 
-# 8. Trefferquoten berechnen -----------------------------
+# 7. Trefferquoten berechnen ---------------------------------------------------
 genauigkeit <- validierung |>
   summarise(
     Anzahl_Punkte = n(),
@@ -169,8 +169,8 @@ genauigkeit <- validierung |>
 
 print(genauigkeit, width = Inf)
 
-# 9. Visualisierung der Modellvalidierung ----------------
-# 9.1 Allgemeine Prognosegenauigkeit
+# 8. Visualisierung der Modellvalidierung --------------------------------------
+# 8.1 Allgemeine Prognosegenauigkeit
 genauigkeit_long <- genauigkeit |>
   select(Referenz, Top1, Top2, Top3) |>
   pivot_longer(
@@ -214,7 +214,7 @@ plot_genauigkeit <- ggplot(
 
 print(plot_genauigkeit)
 
-# 9.2 Prognosegenauigkeit pro Kulturart
+# 8.2 Prognosegenauigkeit pro Kulturart
 genauigkeit_kultur <- validierung |>
   group_by(Kultur_2021) |>
   summarise(
@@ -246,7 +246,7 @@ print(
   head(genauigkeit_kultur, 15),
   width = Inf)
 
-# 9.3 Genauigkeit bei stabilen und wechselnden Kulturen
+# 8.3 Genauigkeit bei stabilen und wechselnden Kulturen
 genauigkeit_wechsel <- validierung |>
   mutate(
     Nutzungswechsel = if_else(
@@ -264,7 +264,7 @@ genauigkeit_wechsel <- validierung |>
 
 print(genauigkeit_wechsel, width = Inf)
 
-# 9.4 Prognosegenauigkeit pro Kulturart visualisieren ----
+# 8.4 Prognosegenauigkeit pro Kulturart visualisieren ----
 genauigkeit_kultur_long <- genauigkeit_kultur |>
   slice_max(Anzahl, n = 15, with_ties = FALSE) |>
   mutate(
@@ -310,7 +310,7 @@ plot_genauigkeit_kultur <- ggplot(
 
 print(plot_genauigkeit_kultur)
 
-# 9.5 Genauigkeit bei Kulturartenwechseln visualisieren ---
+# 8.5 Genauigkeit bei Kulturartenwechseln visualisieren ---
 genauigkeit_wechsel_long <- genauigkeit_wechsel |>
   pivot_longer(
     cols = c(Referenz, Top1, Top2, Top3),
@@ -358,7 +358,7 @@ plot_genauigkeit_wechsel <- ggplot(
 
 print(plot_genauigkeit_wechsel)
 
-# 9.6 Konfusionsmatrix erstellen -------------------------
+# 8.6 Konfusionsmatrix erstellen -------------------------
 # Die 15 häufigsten Kulturarten auswählen
 top_15 <- genauigkeit_kultur |>
   slice_max(Anzahl, n = 15, with_ties = FALSE) |>
@@ -455,8 +455,8 @@ plot_konfusionsmatrix <- konfusionsmatrix_rel |>
 
 print(plot_konfusionsmatrix)
 
-# 9.7 Modellvalidierung nach Nutzungskategorien ---------
-# 9.7.1 Kulturarten zu Nutzungskategorien zusammenfassen
+# 8.7 Modellvalidierung nach Nutzungskategorien
+# Kulturarten zu Nutzungskategorien zusammenfassen
 klassen_gruppen <- klassen |>
   mutate(
     Nutzungsgruppe = case_when(
@@ -475,7 +475,7 @@ klassen_gruppen <- klassen |>
       TRUE ~ NA_character_)) |>
   select(blw_nr, Nutzungsgruppe)
 
-# 9.7.2 Wahrscheinlichkeiten nach Nutzungsgruppe zusammenfassen
+# Wahrscheinlichkeiten nach Nutzungsgruppe zusammenfassen
 prognosen_gruppen <- bind_rows(
   lapply(codes_2022, function(code) {
     
@@ -494,7 +494,7 @@ prognosen_gruppen <- bind_rows(
 
 View(prognosen_gruppen)
 
-# 9.7.3 Wahrscheinlichste Nutzungsgruppe auswählen
+# Wahrscheinlichste Nutzungsgruppe auswählen
 prognose_gruppen_top1 <- prognosen_gruppen |>
   group_by(Kultur_2022) |>
   slice_max(
@@ -508,7 +508,7 @@ prognose_gruppen_top1 <- prognosen_gruppen |>
 
 View(prognose_gruppen_top1)
 
-# 9.7.4 Prognosen mit tatsächlicher Nutzung vergleichen
+# Prognosen mit tatsächlicher Nutzung vergleichen
 validierung_gruppen <- validierung |>
   left_join(
     klassen_gruppen,
@@ -532,7 +532,7 @@ validierung_gruppen <- validierung |>
 
 View(validierung_gruppen)
 
-# 9.7.5 Genauigkeit auf Ebene der Nutzungskategorien
+# Genauigkeit auf Ebene der Nutzungskategorien
 genauigkeit_gruppen <- validierung_gruppen |>
   summarise(
     Anzahl_Punkte = n(),
@@ -553,7 +553,7 @@ genauigkeit_pro_gruppe <- validierung_gruppen |>
 
 print(genauigkeit_pro_gruppe, width = Inf)
 
-# 9.7.6 Prognosegenauigkeit nach Nutzungsgruppen darstellen
+# Prognosegenauigkeit nach Nutzungsgruppen darstellen
 genauigkeit_gruppen_long <- genauigkeit_pro_gruppe |>
   pivot_longer(
     cols = c(Referenz, Markov),
@@ -637,8 +637,7 @@ validierung_gruppen |>
     sort = TRUE) |>
   print(n = Inf)
 
-# 9.8 Zusammenhang zwischen Wahrscheinlichkeit
-# und tatsächlicher Trefferquote ------------------------
+# 8.8 Zusammenhang zwischen Wahrscheinlichkeit und tatsächlicher Trefferquote
 kalibrierung <- validierung |>
   filter(Prognose_moeglich) |>
   mutate(
@@ -698,7 +697,7 @@ plot_kalibrierung <- ggplot(
 
 print(plot_kalibrierung)
 
-# 9.8.3 Expected Calibration Error berechnen
+# 8.8.3 Expected Calibration Error berechnen
 ECE <- kalibrierung |>
   summarise(
     ECE = weighted.mean(
@@ -707,7 +706,7 @@ ECE <- kalibrierung |>
 
 print(ECE)
 
-# 10. Ergebnisse speichern -------------------------------
+# 9. Ergebnisse speichern -------------------------------
 # Ausgabeordner für die Validierungsergebnisse
 pfad_ausgabe <- here::here("Analyse", "Modellvalidierung_Zuerich")
 dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
