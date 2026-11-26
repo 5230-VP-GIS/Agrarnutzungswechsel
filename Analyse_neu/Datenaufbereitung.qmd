@@ -1,0 +1,627 @@
+---
+title: "Datenaufbereitung"
+lang: de
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: false
+    embed-resources: true
+execute:
+  warning: true
+  message: false
+---
+
+Dieses Dokument umfasst alle Schritte der Datenaufbereitung:
+
+| Schritt | Inhalt | Ergebnis |
+|-----------------|-----------------|---------------------------------------|
+| 1 | Arealstatistik aufbereiten | `data/Arealstatistik_gesamt_2056.gpkg` |
+| 2 | Nutzungsflächen aufbereiten und klassieren (Zürich und NWS) | `data/Nutzungsflaechen_ZH_2056.gpkg`, `data/Nutzungsflaechen_NWS_2056.gpkg` |
+| 3 | Arealstatistik mit Nutzungsflächen anreichern (Zürich und NWS) | `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg`, `data/Arealstatistik_Nutzungsflaechen_NWS.gpkg` |
+
+Schritt 1 und 2 sind voneinander unabhängig. Schritt 3 baut auf beiden auf.
+
+Die Code-Zellen sind der Reihe nach auszuführen, wie in einem Notebook. Alle Pfade sind relativ zum Ordner dieses Dokuments (Quarto führt den Code dort aus).
+
+------------------------------------------------------------------------
+
+## 0. Setup
+
+### Pakete und Einstellungen
+
+Alle Daten liegen in LV95 (EPSG:2056). Mit planaren Koordinaten wird keine sphärische Geometrie (s2) benötigt.
+
+```{r}
+library(sf)
+
+sf_use_s2(FALSE) # Koordinaten in LV95, planare Geometrie
+```
+
+### Pfade
+
+Alle Ein- und Ausgabedateien werden hier zentral definiert.
+
+```{r}
+# Schritt 1: Arealstatistik
+pfad_zeitreihe    <- file.path("data", "arealstatistik-zeitreihe_2056.gpkg")
+pfad_aktuell      <- file.path("data", "arealstatistik_aktuell_2056.gpkg")
+pfad_areal        <- file.path("data", "Arealstatistik_gesamt_2056.gpkg")          # Ausgabe Schritt 1
+layer_areal       <- "arealstatistik_gesamt"
+
+# Schritt 2: Nutzungsflächen
+pfad_quelle_zh    <- file.path("data", "Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg")
+pfad_v2           <- file.path("data", "lwb_nutzungsflaechen_v2_0_2056.gpkg")
+pfad_v3           <- file.path("data", "lwb_nutzungsflaechen_v3_0_2056.gpkg")
+layer_lwb         <- "nutzungsflaechen"
+pfad_klassen      <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_flaechen_zh  <- file.path("data", "Nutzungsflaechen_ZH_2056.gpkg")            # Ausgabe Schritt 2
+pfad_flaechen_nws <- file.path("data", "Nutzungsflaechen_NWS_2056.gpkg")           # Ausgabe Schritt 2
+
+# Schritt 3: Arealstatistik mit Nutzungsflächen
+pfad_areal_zh     <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")  # Ausgabe Schritt 3
+pfad_areal_nws    <- file.path("data", "Arealstatistik_Nutzungsflaechen_NWS.gpkg") # Ausgabe Schritt 3
+layer_areal_nutzung <- "arealstatistik_nutzungsflaechen"
+
+# Gemeinsam
+pfad_grenzen      <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+kantone_zh        <- c("Zürich" = 1)
+kantone_nws       <- c("Basel-Landschaft" = 13, "Basel-Stadt" = 12, "Solothurn" = 11)
+```
+
+------------------------------------------------------------------------
+
+## 1. Arealstatistik aufbereiten
+
+Die Arealstatistik-Zeitreihe und die aktuelle Arealstatistik werden zu einem Datensatz zusammengeführt.
+
+**Eingabe**
+
+- `arealstatistik-zeitreihe_2056.gpkg` (Layer `arealstatistik_all`): alle Erhebungen 1979/85, 1992/97, 2004/09, 2013/18 und 2020/25 als Spalten `FJ{yy}`, `AS{yy}_{n}`, `LC{yy}_{n}` und `LU{yy}_{n}`. Die Erhebung 2020/25 ist noch nicht abgeschlossen; für die noch nicht erhobenen Punkte ist sie `NA`.
+- `arealstatistik_aktuell_2056.gpkg` (Layer `arealstatistik_current`): pro Punkt der aktuellste Stand (`FJ`, `AS_{n}`, `LC_{n}`, `LU_{n}`), also 2020/25, wo vorhanden, sonst 2013/18.
+
+**Ausgabe**
+
+- `Arealstatistik_gesamt_2056.gpkg` (Layer `arealstatistik_gesamt`): eine Zeile pro Punkt (`RELI`) mit allen Spalten der Zeitreihe plus dem aktuellen Stand als `FJakt`, `ASakt_{n}`, `LCakt_{n}`, `LUakt_{n}` und `ERHEBUNG_akt` (25 oder 18 = aus welcher Erhebung der aktuelle Stand stammt).
+
+Der Abschnitt prüft, dass beide Datensätze dieselben Punkte enthalten, dass die gemeinsamen Spalten übereinstimmen und dass der aktuelle Stand tatsächlich der Erhebung 2020/25 bzw. 2013/18 entspricht. Weicht etwas ab, bricht er mit einer Fehlermeldung ab.
+
+### 1.1 Daten einlesen
+
+Die Geometrie des aktuellen Datensatzes wird nicht gebraucht, da die Punkte identisch sind.
+
+```{r}
+layer_zeitreihe <- st_layers(pfad_zeitreihe)$name[1]
+layer_aktuell   <- st_layers(pfad_aktuell)$name[1]
+
+zeitreihe <- st_read(pfad_zeitreihe, layer = layer_zeitreihe, quiet = TRUE)
+aktuell <- st_drop_geometry(st_read(
+  pfad_aktuell,
+  query = sprintf('SELECT * FROM "%s"', layer_aktuell),
+  quiet = TRUE
+))
+
+cat(sprintf("Zeitreihe: %d Punkte, %d Spalten\n", nrow(zeitreihe), ncol(zeitreihe)))
+cat(sprintf("Aktuell:   %d Punkte, %d Spalten\n", nrow(aktuell), ncol(aktuell)))
+```
+
+### 1.2 Punkte abgleichen
+
+Beide Datensätze müssen dieselben, eindeutigen Punkte enthalten. Danach wird der aktuelle Datensatz in die Reihenfolge der Zeitreihe gebracht.
+
+```{r}
+stopifnot(
+  st_crs(zeitreihe)$epsg == 2056,
+  !anyDuplicated(zeitreihe$RELI),
+  !anyDuplicated(aktuell$RELI),
+  nrow(zeitreihe) == nrow(aktuell),
+  setequal(zeitreihe$RELI, aktuell$RELI)
+)
+
+aktuell <- aktuell[match(zeitreihe$RELI, aktuell$RELI), ]
+
+# Vergleich zweier Vektoren, bei dem NA an gleicher Stelle als gleich gilt
+gleich <- function(x, y) all((x == y) | (is.na(x) & is.na(y)), na.rm = TRUE) &&
+  all(is.na(x) == is.na(y))
+```
+
+### 1.3 Gemeinsame Spalten prüfen
+
+Spalten, die in beiden Datensätzen vorkommen, müssen identisch sein.
+
+```{r}
+gemeinsam <- intersect(names(aktuell), names(st_drop_geometry(zeitreihe)))
+for (sp in gemeinsam) {
+  if (!gleich(zeitreihe[[sp]], aktuell[[sp]])) stop("Spalte ", sp, " unterscheidet sich.")
+}
+cat("Gemeinsame Spalten identisch:", paste(gemeinsam, collapse = ", "), "\n")
+```
+
+### 1.4 Aktuellen Stand mit Erhebung 2020/25 bzw. 2013/18 abgleichen
+
+Für jeden Punkt wird erwartet: Ist `FJ25` vorhanden, entspricht der aktuelle Stand der Erhebung 2020/25, sonst der Erhebung 2013/18.
+
+```{r}
+merkmale <- grep("^(AS|LC|LU)_[0-9]+$", names(aktuell), value = TRUE)
+ist_25 <- !is.na(zeitreihe$FJ25)
+
+for (sp in c("FJ", merkmale)) {
+  sp_25 <- sub("^([A-Z]+)", "\\125", sp)
+  sp_18 <- sub("^([A-Z]+)", "\\118", sp)
+  stopifnot(sp_25 %in% names(zeitreihe), sp_18 %in% names(zeitreihe))
+  erwartet <- ifelse(ist_25, zeitreihe[[sp_25]], zeitreihe[[sp_18]])
+  if (!gleich(aktuell[[sp]], erwartet)) {
+    stop("Aktueller Stand in ", sp, " entspricht nicht Erhebung 2020/25 bzw. 2013/18.")
+  }
+}
+cat(sprintf(
+  "Aktueller Stand: %d Punkte aus Erhebung 2020/25, %d aus 2013/18\n",
+  sum(ist_25), sum(!ist_25)
+))
+```
+
+### 1.5 Zusammenführen
+
+Die Spalten des aktuellen Stands erhalten das Suffix `akt` (z. B. `LU_4` → `LUakt_4`).
+
+```{r}
+neu <- aktuell[, c("FJ", merkmale)]
+names(neu) <- sub("^([A-Z]+)", "\\1akt", names(neu))
+neu$ERHEBUNG_akt <- ifelse(ist_25, 25L, 18L)
+
+gesamt <- st_sf(
+  cbind(st_drop_geometry(zeitreihe), neu),
+  geometry = st_geometry(zeitreihe)
+)
+stopifnot(nrow(gesamt) == nrow(zeitreihe), identical(gesamt$RELI, zeitreihe$RELI))
+
+cat(sprintf("Gesamt: %d Punkte, %d Spalten\n", nrow(gesamt), ncol(gesamt) - 1))
+```
+
+### 1.6 Speichern
+
+```{r}
+st_write(gesamt, pfad_areal, layer = layer_areal, delete_dsn = TRUE, quiet = TRUE)
+cat("Gespeichert:", pfad_areal, "\n")
+```
+
+------------------------------------------------------------------------
+
+## 2. Nutzungsflächen aufbereiten
+
+Die landwirtschaftlichen Nutzungsflächen werden für zwei Gebiete aufbereitet und mit der Zuordnungstabelle klassiert:
+
+| Gebiet | Quelle | Jahre | Ausgabe |
+|------------------|------------------|------------------|------------------|
+| Kanton Zürich | `Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg`, ein Layer pro Jahr | 2017–2025 | `Nutzungsflaechen_ZH_2056.gpkg` |
+| NWS (BL, BS, SO) | `lwb_nutzungsflaechen_v2_0_2056.gpkg` (AG) und `lwb_nutzungsflaechen_v3_0_2056.gpkg` (BE, BL, JU, LU, SO) | 2025 | `Nutzungsflaechen_NWS_2056.gpkg` |
+
+**Struktur der Ausgabe** (für beide Gebiete identisch)
+
+- Ein Layer pro Jahr, benannt nach dem Jahr (`2017`, …, `2025`). NWS hat nur den Layer `2025`.
+- Attribute:
+
+| Attribut | Inhalt |
+|--------------------------|----------------------------------------------|
+| `gis_nr` | ID der Fläche (Text). Zürich: `gis_nr`, NWS: `t_id` |
+| `blw_nr` | Nutzungscode des BLW, vierstellig mit führender Null (z. B. `0513`) |
+| `blw_name` | Bezeichnung der Nutzung |
+| `Erscheinung` | z\. B. Acker, Grasland, Wald, überlagernd |
+| `Dauer` | dauerhaft / temporär |
+| `Fruchtfolge` | ja / nein |
+| `ist_ueberlagernd` | `TRUE` = überlagerndes Element (z. B. Hochstamm-Feldobstbäume) |
+
+`blw_name`, `Erscheinung`, `Dauer`, `Fruchtfolge` und `ist_ueberlagernd` stammen in beiden Gebieten aus der Zuordnungstabelle `Kulturflaechen_Nutzungskategorien_zugeordnet.csv` (über `blw_nr`).
+
+**Hinweise**
+
+- Überlagernde Elemente liegen auf einer Hauptnutzung. Beim Summieren von Flächen sind sie auszuschliessen.
+- Zürich: Die Flächen werden räumlich nicht gefiltert. So zählen in Schritt 3 auch Flächen, die über die Kantonsgrenze hinausragen.
+- NWS: Eine Fläche wird behalten, wenn ihr innerer Punkt im Gebiet BL/BS/SO liegt. Die Daten sind nach dem Kanton des Betriebs organisiert, deshalb kommen im Gebiet auch Flächen von Betrieben aus AG, BE, JU und LU vor.
+- NWS: Die Flächen von Jura-Betrieben haben das Bezugsjahr 2026. Sie werden zusammen mit allen übrigen Flächen als Stand 2025 geführt.
+
+### 2.1 Zuordnungstabelle
+
+Aus der Tabelle werden auch die überlagernden Nutzungen bestimmt (`Erscheinung` enthält «überlagern»).
+
+```{r}
+klassen <- read.csv2(pfad_klassen, fileEncoding = "UTF-8-BOM", colClasses = "character")
+klassen$blw_nr <- as.integer(klassen$blw_nr)
+stopifnot(!anyNA(klassen$blw_nr), !anyDuplicated(klassen$blw_nr))
+ueberlagernd <- klassen$blw_nr[grepl("überlagern", klassen$Erscheinung)]
+stopifnot(length(ueberlagernd) > 0)
+
+cat(sprintf("%d Nutzungscodes, davon %d überlagernd\n", nrow(klassen), length(ueberlagernd)))
+```
+
+### 2.2 Funktion zum Klassieren
+
+Die Funktion bildet aus ID, Nutzungscode und Geometrie den einheitlichen Flächendatensatz und hängt die Attribute aus der Zuordnungstabelle an. Codes, die in der Tabelle fehlen, werden als Warnung gemeldet.
+
+```{r}
+merkmale_klassen <- c("blw_name", "Erscheinung", "Dauer", "Fruchtfolge")
+
+flaechen_klassieren <- function(gis_nr, blw_nr, geometrie, bezeichnung) {
+  nr <- as.integer(blw_nr)
+  k <- match(nr, klassen$blw_nr)
+
+  if (anyNA(nr)) warning(sprintf("%s: %d Flächen ohne blw_nr", bezeichnung, sum(is.na(nr))))
+  fehlend <- unique(nr[!is.na(nr) & is.na(k)])
+  if (length(fehlend) > 0) {
+    warning(sprintf("%s: blw_nr ohne Zuordnung: %s", bezeichnung, paste(fehlend, collapse = ", ")))
+  }
+
+  daten <- data.frame(
+    gis_nr = as.character(gis_nr),
+    blw_nr = ifelse(is.na(nr), NA_character_, sprintf("%04d", nr))
+  )
+  for (merkmal in merkmale_klassen) {
+    werte <- klassen[[merkmal]][k]
+    werte[werte == ""] <- NA
+    daten[[merkmal]] <- werte
+  }
+  daten$ist_ueberlagernd <- nr %in% ueberlagernd
+
+  st_sf(daten, geom = geometrie)
+}
+```
+
+### 2.3 Zürich
+
+Die Jahre werden aus den Layernamen `lw_nutzungsflaechen_{jahr}_f` gelesen. Sie bestimmen auch die Jahresspalten in Schritt 3.
+
+```{r}
+layer_quelle_zh <- grep("^lw_nutzungsflaechen_[0-9]{4}_f$", st_layers(pfad_quelle_zh)$name, value = TRUE)
+jahre <- sort(as.integer(gsub("[^0-9]", "", layer_quelle_zh)))
+jahre
+```
+
+Pro Jahr wird der Layer gelesen, klassiert und unter dem Jahr als Layername gespeichert. Einzelne Layer enthalten Kurvengeometrien. Sie werden deshalb mit `ogr2ogr` (`-nlt CONVERT_TO_LINEAR`) in lineare Geometrien umgewandelt. Die Schleife läuft einige Minuten.
+
+```{r}
+if (file.exists(pfad_flaechen_zh)) unlink(pfad_flaechen_zh)
+
+for (jahr in jahre) {
+  temp <- tempfile(fileext = ".gpkg")
+  gdal_utils(
+    "vectortranslate", pfad_quelle_zh, temp,
+    options = c(
+      "-select", "gis_nr,blw_nr", "-nlt", "CONVERT_TO_LINEAR",
+      sprintf("lw_nutzungsflaechen_%d_f", jahr)
+    )
+  )
+  f <- st_read(temp, quiet = TRUE)
+  unlink(temp)
+  stopifnot(st_crs(f)$epsg == 2056)
+
+  f <- flaechen_klassieren(f$gis_nr, f$blw_nr, st_geometry(f), jahr)
+  st_write(f, pfad_flaechen_zh, layer = as.character(jahr), quiet = TRUE)
+  cat(sprintf("%d: %d Flächen, davon %d überlagernd\n", jahr, nrow(f), sum(f$ist_ueberlagernd)))
+}
+```
+
+### 2.4 NWS
+
+#### Einlesen
+
+Gebraucht werden nur ID, Nutzungscode und Geometrie. `ist_ueberlagernd` aus den Originaldaten dient zur Kontrolle der Zuordnungstabelle.
+
+```{r}
+spalten_lwb <- c("t_id", "lnf_code", "ist_ueberlagernd")
+
+v2 <- st_read(pfad_v2, layer = layer_lwb, quiet = TRUE)[, spalten_lwb]
+v3 <- st_read(pfad_v3, layer = layer_lwb, quiet = TRUE)[, spalten_lwb]
+stopifnot(st_crs(v2) == st_crs(v3), st_crs(v3)$epsg == 2056)
+```
+
+#### v2 und v3 zusammenführen
+
+```{r}
+st_geometry(v2) <- attr(v3, "sf_column") # gleicher Name der Geometriespalte
+lwb <- rbind(v3, v2)
+stopifnot(!anyDuplicated(lwb$t_id))
+rm(v2, v3)
+```
+
+#### Räumlich auf BL/BS/SO filtern
+
+Eine Fläche wird behalten, wenn ihr innerer Punkt (`st_point_on_surface`) im Gebiet liegt. Die Geometrien werden nicht verschnitten.
+
+```{r}
+kt_nws <- st_read(
+  pfad_grenzen,
+  query = sprintf(
+    "SELECT * FROM tlm_kantonsgebiet WHERE kantonsnummer IN (%s)",
+    paste(kantone_nws, collapse = ",")
+  ),
+  quiet = TRUE
+)
+stopifnot(setequal(kt_nws$kantonsnummer, kantone_nws))
+gebiet_nws <- st_union(st_geometry(st_zm(kt_nws)))
+stopifnot(st_crs(gebiet_nws) == st_crs(lwb))
+
+innerer_punkt <- st_point_on_surface(st_geometry(lwb))
+lwb <- lwb[lengths(st_intersects(innerer_punkt, gebiet_nws)) > 0, ]
+cat(sprintf("%d Flächen im Gebiet NWS\n", nrow(lwb)))
+```
+
+#### Klassieren und speichern
+
+```{r}
+flaechen_nws <- flaechen_klassieren(
+  as.integer(lwb$t_id), # sf liest t_id als double
+  lwb$lnf_code, st_geometry(lwb), "NWS"
+)
+```
+
+Kontrolle: Stimmt «überlagernd» gemäss Zuordnungstabelle mit dem Attribut der Originaldaten überein?
+
+```{r}
+print(table(Originaldaten = lwb$ist_ueberlagernd, Zuordnungstabelle = flaechen_nws$ist_ueberlagernd))
+```
+
+```{r}
+if (file.exists(pfad_flaechen_nws)) unlink(pfad_flaechen_nws)
+st_write(flaechen_nws, pfad_flaechen_nws, layer = "2025", quiet = TRUE)
+cat(sprintf("Gespeichert: %s (%d Flächen)\n", pfad_flaechen_nws, nrow(flaechen_nws)))
+```
+
+### 2.5 Struktur prüfen
+
+Alle Layer beider Dateien müssen dieselben Attribute mit denselben Datentypen haben.
+
+```{r}
+typen <- function(x) vapply(st_drop_geometry(x), function(sp) class(sp)[1], character(1))
+
+referenz <- typen(st_read(pfad_flaechen_zh, query = sprintf('SELECT * FROM "%d" LIMIT 1', max(jahre)), quiet = TRUE))
+for (pfad in c(pfad_flaechen_zh, pfad_flaechen_nws)) {
+  for (l in st_layers(pfad)$name) {
+    t <- typen(st_read(pfad, query = sprintf('SELECT * FROM "%s" LIMIT 1', l), quiet = TRUE))
+    if (!identical(t, referenz)) stop("Abweichende Struktur: ", basename(pfad), ", Layer ", l)
+  }
+}
+referenz
+```
+
+### 2.6 Kontrolle: Neue Flächen pro Gemeinde und Jahr (Zürich)
+
+Die Zürcher Zeitreihe wurde nicht in allen Gemeinden gleichzeitig eingeführt. Die Grafik zeigt pro Gemeinde den Anteil der Flächen (`gis_nr`), die im jeweiligen Jahr zum ersten Mal vorkommen. Berücksichtigt werden nur Flächen, die vollständig im Kanton liegen. Die Gemeinde wird über einen inneren Punkt der neusten Geometrie bestimmt.
+
+```{r}
+# Berechnung (dauert einige Minuten). Die Grafik folgt in der nächsten Zelle, damit sie
+# ohne erneute Berechnung angepasst werden kann.
+library(ggplot2)
+
+gemeinden <- st_zm(st_read(
+  pfad_grenzen,
+  query = paste(
+    "SELECT bfs_nummer AS bfs, name, geom FROM tlm_hoheitsgebiet",
+    "WHERE kantonsnummer = 1 AND objektart = 'Gemeindegebiet'"
+  ),
+  quiet = TRUE
+))
+kanton_zh <- st_union(st_geometry(st_zm(st_read(
+  pfad_grenzen,
+  query = sprintf("SELECT * FROM tlm_kantonsgebiet WHERE kantonsnummer = %d", kantone_zh),
+  quiet = TRUE
+))))
+
+# Pro gis_nr: erstes Jahr und Gemeinde (über die neuste Geometrie)
+gis <- data.frame(gis_nr = character(), erstes_jahr = integer(), bfs = integer())
+for (jahr in sort(jahre, decreasing = TRUE)) {
+  f <- st_read(pfad_flaechen_zh, layer = as.character(jahr), quiet = TRUE)["gis_nr"]
+  f <- f[lengths(st_within(f, kanton_zh)) > 0, ]
+
+  gis$erstes_jahr[gis$gis_nr %in% f$gis_nr] <- jahr
+  f <- f[!f$gis_nr %in% gis$gis_nr, ]
+  treffer <- st_intersects(st_point_on_surface(st_geometry(f)), gemeinden)
+  bfs <- rep(NA_integer_, nrow(f))
+  bfs[lengths(treffer) == 1] <- gemeinden$bfs[unlist(treffer)]
+  gis <- rbind(gis, data.frame(gis_nr = f$gis_nr, erstes_jahr = jahr, bfs = bfs))
+}
+gis <- gis[!is.na(gis$bfs), ]
+
+# Neue Flächen pro Gemeinde (Zeile) und Jahr (Spalte)
+neu <- unclass(table(bfs = gis$bfs, jahr = factor(gis$erstes_jahr, levels = sort(jahre))))
+anteil <- neu / rowSums(neu)
+name <- gemeinden$name[match(as.integer(rownames(neu)), gemeinden$bfs)]
+```
+
+```{r}
+#| fig-width: 10
+#| fig-height: 40
+#| column: page
+# Sortierung und Grafik (schnell). Nutzt die Ergebnisse der vorherigen Zelle.
+
+# Sortierung: Gruppen nach dem Jahr mit den meisten neuen Flächen (früheste oben),
+# innerhalb der Gruppe nach dem Anteil in diesem Jahr (höchster oben).
+# Bei Gleichstand zählt das frühere Jahr.
+staerkstes_jahr <- max.col(neu, ties.method = "first")
+anteil_staerkstes <- apply(anteil, 1, max)
+reihenfolge <- order(staerkstes_jahr, -anteil_staerkstes, name)
+
+lang <- data.frame(
+  name = factor(name, levels = rev(name[reihenfolge])),
+  jahr = rep(as.integer(colnames(neu)), each = nrow(neu)),
+  anteil = ifelse(as.vector(neu) == 0, NA, as.vector(anteil))
+)
+
+ggplot(lang, aes(jahr, name, fill = anteil)) +
+  geom_tile(colour = "white", linewidth = 0.4) +
+  scale_x_continuous(breaks = sort(jahre), position = "top", expand = c(0, 0)) +
+  scale_fill_steps(
+    low = "#cde2fb", high = "#0d366b", na.value = "grey95",
+    # Stufen: >0–10 %, 10–30 %, 30–50 %, 50–70 %, 70–90 %, 90–100 % (0 = grau)
+    breaks = c(0.1, 0.3, 0.5, 0.7, 0.9), limits = c(0, 1),
+    labels = function(x) paste0(round(x * 100), " %"),
+    name = "Anteil an allen Flächen\nder Gemeinde",
+    # Breite der Stufen in der Legende proportional zum Wertebereich, mit 0 % und 100 %
+    guide = guide_coloursteps(even.steps = FALSE, show.limits = TRUE)
+  ) +
+  labs(
+    title = "Neu erfasste Flächen (gis_nr) pro Gemeinde und Jahr",
+    subtitle = "Kanton Zürich. Sortiert nach dem Jahr mit den meisten neuen Flächen und deren Anteil. Grau = keine neuen Flächen.",
+    x = NULL, y = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    panel.grid = element_blank(),
+    legend.position = "top",
+    legend.justification = "left",
+    legend.key.width = unit(2.5, "cm"),
+    plot.title.position = "plot",
+    axis.text.y = element_text(size = 10)
+  )
+```
+
+------------------------------------------------------------------------
+
+## 3. Arealstatistik mit Nutzungsflächen anreichern
+
+Die Attribute der Nutzungsflächen aus Schritt 2 werden auf die Punkte der Arealstatistik aus Schritt 1 übertragen, getrennt für Zürich und NWS.
+
+**Ergebnis** (für beide Gebiete identisch, Layer `arealstatistik_nutzungsflaechen`): eine Zeile pro Arealstatistik-Punkt mit allen Arealstatistik-Spalten plus je Jahr der Zürcher Zeitreihe (2017–2025):
+
+- `{jahr}_gis_nr`, `{jahr}_blw_nr`, `{jahr}_blw_name`, `{jahr}_Erscheinung`, `{jahr}_Dauer`, `{jahr}_Fruchtfolge`
+
+sowie `mind_einmal_nutzungsflaeche` (`TRUE` = Punkt lag in mindestens einem Jahr in einer Nutzungsfläche) und `anz_Jahre_Nutzungsfläche` (Anzahl Jahre in einer Nutzungsfläche).
+
+Spaltennamen, Reihenfolge und Datentypen sind in beiden Datensätzen identisch, sie lassen sich also direkt mit `rbind()` zusammenfügen.
+
+**Wichtig zur Methode**
+
+- Die Punkte werden jedes Jahr mit den Flächen genau dieses Jahres verschnitten (ein Layer pro Jahr). Flächen verändern sich über die Jahre, die `gis_nr` eines Punktes kann deshalb von Jahr zu Jahr wechseln.
+- `NA` = Der Punkt lag in diesem Jahr in keiner erfassten Fläche. Das kann auch heissen, dass die Gemeinde noch nicht erfasst war (siehe Abschnitt 2.6).
+- Für NWS liegen nur Daten für 2025 vor. Die Spalten 2017–2024 sind dort leer (`NA`), `anz_Jahre_Nutzungsfläche` ist höchstens 1.
+- Liegt ein Punkt in mehreren Flächen, zählt eine Hauptnutzung vor einer überlagernden Nutzung und danach die grössere Fläche.
+- NWS: Der Flächendatensatz enthält nur Flächen, deren innerer Punkt im Gebiet liegt. Ein Arealstatistik-Punkt direkt an der Gebietsgrenze kann deshalb in einer Fläche liegen, die nicht enthalten ist.
+
+### 3.1 Funktionen
+
+**Punkte im Gebiet:** Kantonsfläche aus swissBOUNDARIES3D lesen und die Arealstatistik-Punkte darin auswählen. Zuerst werden nur die Punkte im Begrenzungsrechteck gelesen, danach exakt auf die Fläche gefiltert.
+
+```{r}
+punkte_im_gebiet <- function(kantonsnummern) {
+  kt <- st_read(
+    pfad_grenzen,
+    query = sprintf(
+      "SELECT * FROM tlm_kantonsgebiet WHERE kantonsnummer IN (%s)",
+      paste(kantonsnummern, collapse = ",")
+    ),
+    quiet = TRUE
+  )
+  stopifnot(setequal(kt$kantonsnummer, kantonsnummern))
+  gebiet <- st_union(st_geometry(st_zm(kt)))
+
+  p <- st_read(pfad_areal, wkt_filter = st_as_text(st_as_sfc(st_bbox(gebiet))), quiet = TRUE)
+  stopifnot(st_crs(p) == st_crs(gebiet), !anyDuplicated(p$RELI))
+  p[lengths(st_intersects(p, gebiet)) > 0, ]
+}
+```
+
+**Flächen eines Jahres zuordnen:** Punkte mit den klassierten Flächen verschneiden, bei mehreren Treffern die massgebende Fläche bestimmen und die Attribute als Jahresspalten anhängen.
+
+```{r}
+merkmale_jahr <- c("gis_nr", "blw_nr", merkmale_klassen)
+
+flaechen_zuordnen <- function(punkte, f, jahr) {
+  stopifnot(st_crs(f) == st_crs(punkte))
+  treffer <- st_intersects(punkte, f)
+
+  # Bei mehreren Treffern: Hauptnutzung vor überlagernder Nutzung, dann grösste Fläche
+  flaeche <- as.numeric(st_area(f))
+  auswahl <- rep(NA_integer_, length(treffer))
+  anzahl <- lengths(treffer)
+  auswahl[anzahl == 1] <- unlist(treffer[anzahl == 1])
+  auswahl[anzahl > 1] <- vapply(treffer[anzahl > 1], function(t) {
+    t[order(f$ist_ueberlagernd[t], -flaeche[t])[1]]
+  }, integer(1))
+
+  for (merkmal in merkmale_jahr) {
+    punkte[[paste0(jahr, "_", merkmal)]] <- f[[merkmal]][auswahl]
+  }
+
+  cat(sprintf("%d: %d Punkte in Flächen\n", jahr, sum(anzahl > 0)))
+  list(
+    punkte = punkte,
+    kontrolle = data.frame(
+      jahr = jahr, flaechen = nrow(f), punkte_mit_flaeche = sum(anzahl > 0),
+      punkte_mit_mehreren = sum(anzahl > 1)
+    )
+  )
+}
+```
+
+**Anreichern:** Alle Jahreslayer einer Flächendatei der Reihe nach zuordnen, fehlende Jahre als leere Spalten ergänzen, die zusammenfassenden Spalten berechnen und alle Spalten in die einheitliche Reihenfolge bringen.
+
+```{r}
+anreichern <- function(punkte, pfad_flaechen) {
+  areal_spalten <- names(st_drop_geometry(punkte))
+  layer <- sort(st_layers(pfad_flaechen)$name)
+  stopifnot(all(layer %in% as.character(jahre)))
+
+  # Jahresweise zuordnen
+  kontrolle <- list()
+  for (l in layer) {
+    ergebnis <- flaechen_zuordnen(punkte, st_read(pfad_flaechen, layer = l, quiet = TRUE), as.integer(l))
+    punkte <- ergebnis$punkte
+    kontrolle[[l]] <- ergebnis$kontrolle
+  }
+  print(do.call(rbind, kontrolle), row.names = FALSE)
+
+  # Pro Jahr alle Merkmale: 2017_gis_nr, 2017_blw_nr, ..., 2025_Fruchtfolge
+  jahr_spalten <- as.vector(t(outer(paste0(jahre, "_"), merkmale_jahr, paste0)))
+  for (sp in setdiff(jahr_spalten, names(punkte))) punkte[[sp]] <- NA_character_
+
+  # Zusammenfassende Spalten
+  gis <- st_drop_geometry(punkte)[paste0(jahre, "_gis_nr")]
+  verschiedene <- apply(gis, 1, function(x) length(unique(x[!is.na(x)])))
+  punkte$mind_einmal_nutzungsflaeche <- verschiedene > 0
+  punkte$anz_Jahre_Nutzungsfläche <- rowSums(!is.na(gis))
+
+  cat("Punkte nach Anzahl verschiedener gis_nr über die Jahre:\n")
+  print(table(verschiedene))
+  cat("Punkte nach Anzahl Jahre in einer Nutzungsfläche:\n")
+  print(table(punkte$anz_Jahre_Nutzungsfläche))
+  cat(sprintf("Mindestens einmal Nutzungsfläche: %d Punkte\n", sum(punkte$mind_einmal_nutzungsflaeche)))
+
+  punkte[, c(areal_spalten, jahr_spalten, "mind_einmal_nutzungsflaeche", "anz_Jahre_Nutzungsfläche")]
+}
+```
+
+### 3.2 Kanton Zürich
+
+```{r}
+punkte_zh <- punkte_im_gebiet(kantone_zh)
+cat(sprintf("%d Arealstatistik-Punkte im Kanton Zürich\n", nrow(punkte_zh)))
+
+punkte_zh <- anreichern(punkte_zh, pfad_flaechen_zh)
+```
+
+### 3.3 NWS (Basel-Landschaft, Basel-Stadt, Solothurn)
+
+```{r}
+punkte_nws <- punkte_im_gebiet(kantone_nws)
+cat(sprintf("%d Arealstatistik-Punkte im Gebiet NWS\n", nrow(punkte_nws)))
+
+punkte_nws <- anreichern(punkte_nws, pfad_flaechen_nws)
+```
+
+### 3.4 Struktur prüfen und speichern
+
+Beide Datensätze müssen dieselben Spalten in derselben Reihenfolge mit denselben Datentypen haben.
+
+```{r}
+stopifnot(
+  identical(names(punkte_zh), names(punkte_nws)),
+  identical(typen(punkte_zh), typen(punkte_nws)),
+  !any(punkte_zh$RELI %in% punkte_nws$RELI)
+)
+cat(sprintf("Zürich: %d Punkte, NWS: %d Punkte, je %d Spalten\n",
+            nrow(punkte_zh), nrow(punkte_nws), ncol(punkte_zh) - 1))
+
+st_write(punkte_zh, pfad_areal_zh, layer = layer_areal_nutzung, delete_dsn = TRUE, quiet = TRUE)
+st_write(punkte_nws, pfad_areal_nws, layer = layer_areal_nutzung, delete_dsn = TRUE, quiet = TRUE)
+cat("Gespeichert:", pfad_areal_zh, "und", pfad_areal_nws, "\n")
+```
