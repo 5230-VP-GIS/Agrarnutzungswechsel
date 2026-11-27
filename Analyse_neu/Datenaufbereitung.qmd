@@ -16,7 +16,7 @@ execute:
 Dieses Dokument umfasst alle Schritte der Datenaufbereitung:
 
 | Schritt | Inhalt | Ergebnis |
-|-----------------|-----------------|---------------------------------------|
+|------------------|------------------|------------------------------------|
 | 1 | Arealstatistik aufbereiten | `data/Arealstatistik_gesamt_2056.gpkg` |
 | 2 | Nutzungsflächen aufbereiten und klassieren (Zürich und NWS) | `data/Nutzungsflaechen_ZH_2056.gpkg`, `data/Nutzungsflaechen_NWS_2056.gpkg` |
 | 3 | Arealstatistik mit Nutzungsflächen anreichern (Zürich und NWS) | `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg`, `data/Arealstatistik_Nutzungsflaechen_NWS.gpkg` |
@@ -203,16 +203,17 @@ Die landwirtschaftlichen Nutzungsflächen werden für zwei Gebiete aufbereitet u
 - Attribute:
 
 | Attribut | Inhalt |
-|--------------------------|----------------------------------------------|
+|---------------------------|---------------------------------------------|
 | `gis_nr` | ID der Fläche (Text). Zürich: `gis_nr`, NWS: `t_id` |
 | `blw_nr` | Nutzungscode des BLW, vierstellig mit führender Null (z. B. `0513`) |
 | `blw_name` | Bezeichnung der Nutzung |
 | `Erscheinung` | z\. B. Acker, Grasland, Wald, überlagernd |
 | `Dauer` | dauerhaft / temporär |
 | `Fruchtfolge` | ja / nein |
+| `Kulturgruppe` | z\. B. Getreide, Mais, Kunstwiese, Dauergrünland, Andere Nutzung (leer = unbestimmt oder überlagernd) |
 | `ist_ueberlagernd` | `TRUE` = überlagerndes Element (z. B. Hochstamm-Feldobstbäume) |
 
-`blw_name`, `Erscheinung`, `Dauer`, `Fruchtfolge` und `ist_ueberlagernd` stammen in beiden Gebieten aus der Zuordnungstabelle `Kulturflaechen_Nutzungskategorien_zugeordnet.csv` (über `blw_nr`).
+`blw_name`, `Erscheinung`, `Dauer`, `Fruchtfolge`, `Kulturgruppe` und `ist_ueberlagernd` stammen in beiden Gebieten aus der Zuordnungstabelle `Kulturflaechen_Nutzungskategorien_zugeordnet.csv` (über `blw_nr`).
 
 **Hinweise**
 
@@ -225,10 +226,17 @@ Die landwirtschaftlichen Nutzungsflächen werden für zwei Gebiete aufbereitet u
 
 Aus der Tabelle werden auch die überlagernden Nutzungen bestimmt (`Erscheinung` enthält «überlagern»).
 
+Die Spalte `Kulturgruppe` fasst die Codes für die Analyse der Fruchtfolge zusammen:
+
+- **Fruchtfolgeflächen** (`Fruchtfolge` = ja): Kunstwiese, Getreide, Mais, Rüben, Kartoffeln, Raps, Sonnenblumen, Körnerleguminosen, Gemüse, Brache. Die übrigen Codes fallen in «Übrige Ackerkulturen».
+- **Dauergrünland:** Erscheinung «Grasland» oder «Grasland (Streue)».
+- **Andere Nutzung:** Dauerkulturen, geschützter Anbau, Wald, Gehölze, Gewässer, Gebäude usw.
+- **Leer:** unbestimmte Codes (z. B. «Nutzung bestimmen») und überlagernde Bäume.
+
 ```{r}
 klassen <- read.csv2(pfad_klassen, fileEncoding = "UTF-8-BOM", colClasses = "character")
 klassen$blw_nr <- as.integer(klassen$blw_nr)
-stopifnot(!anyNA(klassen$blw_nr), !anyDuplicated(klassen$blw_nr))
+stopifnot(!anyNA(klassen$blw_nr), !anyDuplicated(klassen$blw_nr), "Kulturgruppe" %in% names(klassen))
 ueberlagernd <- klassen$blw_nr[grepl("überlagern", klassen$Erscheinung)]
 stopifnot(length(ueberlagernd) > 0)
 
@@ -240,7 +248,7 @@ cat(sprintf("%d Nutzungscodes, davon %d überlagernd\n", nrow(klassen), length(u
 Die Funktion bildet aus ID, Nutzungscode und Geometrie den einheitlichen Flächendatensatz und hängt die Attribute aus der Zuordnungstabelle an. Codes, die in der Tabelle fehlen, werden als Warnung gemeldet.
 
 ```{r}
-merkmale_klassen <- c("blw_name", "Erscheinung", "Dauer", "Fruchtfolge")
+merkmale_klassen <- c("blw_name", "Erscheinung", "Dauer", "Fruchtfolge", "Kulturgruppe")
 
 flaechen_klassieren <- function(gis_nr, blw_nr, geometrie, bezeichnung) {
   nr <- as.integer(blw_nr)
@@ -281,6 +289,7 @@ Pro Jahr wird der Layer gelesen, klassiert und unter dem Jahr als Layername gesp
 
 ```{r}
 if (file.exists(pfad_flaechen_zh)) unlink(pfad_flaechen_zh)
+if (file.exists(pfad_flaechen_zh)) stop("Datei ist gesperrt (z. B. in QGIS oder einer R-Sitzung geöffnet): ", pfad_flaechen_zh)
 
 for (jahr in jahre) {
   temp <- tempfile(fileext = ".gpkg")
@@ -363,6 +372,7 @@ print(table(Originaldaten = lwb$ist_ueberlagernd, Zuordnungstabelle = flaechen_n
 
 ```{r}
 if (file.exists(pfad_flaechen_nws)) unlink(pfad_flaechen_nws)
+if (file.exists(pfad_flaechen_nws)) stop("Datei ist gesperrt (z. B. in QGIS oder einer R-Sitzung geöffnet): ", pfad_flaechen_nws)
 st_write(flaechen_nws, pfad_flaechen_nws, layer = "2025", quiet = TRUE)
 cat(sprintf("Gespeichert: %s (%d Flächen)\n", pfad_flaechen_nws, nrow(flaechen_nws)))
 ```
@@ -483,7 +493,7 @@ Die Attribute der Nutzungsflächen aus Schritt 2 werden auf die Punkte der Areal
 
 **Ergebnis** (für beide Gebiete identisch, Layer `arealstatistik_nutzungsflaechen`): eine Zeile pro Arealstatistik-Punkt mit allen Arealstatistik-Spalten plus je Jahr der Zürcher Zeitreihe (2017–2025):
 
-- `{jahr}_gis_nr`, `{jahr}_blw_nr`, `{jahr}_blw_name`, `{jahr}_Erscheinung`, `{jahr}_Dauer`, `{jahr}_Fruchtfolge`
+- `{jahr}_gis_nr`, `{jahr}_blw_nr`, `{jahr}_blw_name`, `{jahr}_Erscheinung`, `{jahr}_Dauer`, `{jahr}_Fruchtfolge`, `{jahr}_Kulturgruppe`
 
 sowie `mind_einmal_nutzungsflaeche` (`TRUE` = Punkt lag in mindestens einem Jahr in einer Nutzungsfläche) und `anz_Jahre_Nutzungsfläche` (Anzahl Jahre in einer Nutzungsfläche).
 
