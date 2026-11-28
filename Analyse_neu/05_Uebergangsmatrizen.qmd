@@ -1,0 +1,201 @@
+---
+title: "Übergangsmatrizen der Kulturgruppen"
+lang: de
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: false
+    embed-resources: true
+execute:
+  warning: true
+  message: false
+---
+
+Dieses Dokument zählt die Wechsel zwischen Kulturgruppen an Arealstatistik-Punkten im Kanton Zürich von 2017 bis 2025. Die Vorwärtsmatrix zeigt, welche Gruppe auf eine gegebene Gruppe folgt. Die Rückwärtsmatrix zeigt, welche Gruppe einer gegebenen Gruppe vorausging.
+
+| Eingabe | Ausgabe |
+|------------------------------------|------------------------------------|
+| `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg` (Datenaufbereitung, Schritt 3) und die Zuordnungstabelle in `data/` | Absolute, vorwärts- und rückwärtsgerichtete Matrizen sowie einzelne Jahresübergänge in `Analyse/Uebergangsmatrizen/` und zwei Heatmaps in `Visualisierungen/` |
+
+Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
+
+------------------------------------------------------------------------
+
+## 0. Setup
+
+Die Zeitreihe und die Pfade werden hier festgelegt.
+
+```{r}
+library(sf)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+layer_punkte <- "arealstatistik_nutzungsflaechen"
+pfad_klassen <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
+pfad_visualisierung <- "Visualisierungen"
+jahre <- 2017:2025
+```
+
+## 1. Kulturgruppen einlesen
+
+Die Datenaufbereitung weist jedem Punkt und Jahr bereits eine Kulturgruppe zu. Wie im bisherigen Modell umfasst die Auswahl Ackerflächen einschliesslich Brachen, Kunstwiesen und Dauergrünland. Die Sammelgruppe «Andere Nutzung» und leere Werte liegen ausserhalb dieser Auswahl.
+
+```{r}
+relevante_erscheinungen <- c(
+  "Acker", "Acker (Brache/Streifen)", "Grasland (Kunstwiese)",
+  "Grasland", "Grasland (Streue)"
+)
+klassen <- read.csv2(pfad_klassen, fileEncoding = "UTF-8-BOM", colClasses = "character")
+kulturgruppen <- klassen |>
+  filter(Erscheinung %in% relevante_erscheinungen, !is.na(Kulturgruppe), Kulturgruppe != "") |>
+  distinct(Kulturgruppe) |>
+  pull(Kulturgruppe)
+
+attribute <- st_read(pfad_punkte, layer = layer_punkte, quiet = TRUE) |>
+  st_drop_geometry()
+names(attribute) <- sub("^X(?=[0-9]{4}_)", "", names(attribute), perl = TRUE)
+spalten <- paste0(jahre, "_Kulturgruppe")
+stopifnot(
+  length(kulturgruppen) > 0,
+  all(c("RELI", spalten) %in% names(attribute)),
+  !anyNA(attribute$RELI), !anyDuplicated(attribute$RELI)
+)
+
+daten_long <- attribute |>
+  select(RELI, all_of(spalten)) |>
+  pivot_longer(
+    cols = all_of(spalten),
+    names_to = "Jahr",
+    names_pattern = "^([0-9]{4})_Kulturgruppe$",
+    names_transform = list(Jahr = as.integer),
+    values_to = "Kulturgruppe"
+  ) |>
+  mutate(Kulturgruppe = na_if(trimws(Kulturgruppe), ""))
+
+daten_long |>
+  count(Kulturgruppe, sort = TRUE)
+```
+
+## 2. Jahresübergänge ermitteln
+
+Ein Übergang setzt zwei direkt aufeinanderfolgende Jahre am selben Punkt und eine berücksichtigte Kulturgruppe in beiden Jahren voraus. Fehlende Jahre werden nicht übersprungen.
+
+```{r}
+uebergaenge <- daten_long |>
+  arrange(RELI, Jahr) |>
+  group_by(RELI) |>
+  mutate(
+    Jahr_nachher = lead(Jahr),
+    Kulturgruppe_vorher = Kulturgruppe,
+    Kulturgruppe_nachher = lead(Kulturgruppe)
+  ) |>
+  ungroup() |>
+  filter(
+    Jahr_nachher == Jahr + 1,
+    Kulturgruppe_vorher %in% kulturgruppen,
+    Kulturgruppe_nachher %in% kulturgruppen
+  ) |>
+  select(RELI, Jahr, Jahr_nachher, Kulturgruppe_vorher, Kulturgruppe_nachher)
+if (nrow(uebergaenge) == 0L) stop("Keine gültigen Jahresübergänge gefunden.")
+
+uebergaenge |> count(Jahr, Jahr_nachher)
+uebergaenge |> count(Kulturgruppe_vorher, Kulturgruppe_nachher, sort = TRUE) |> head(15)
+```
+
+## 3. Übergangsmatrizen berechnen
+
+Die Zeilen bezeichnen das frühere Jahr, die Spalten das spätere. Die Vorwärtsmatrix wird zeilenweise, die Rückwärtsmatrix spaltenweise normiert. Ist eine Zeile bzw. Spalte unbeobachtet, bleibt die entsprechende Verteilung leer (`NA`).
+
+```{r}
+gruppen <- sort(unique(c(uebergaenge$Kulturgruppe_vorher, uebergaenge$Kulturgruppe_nachher)))
+
+matrix_absolut <- table(
+  Ausgangsgruppe = factor(uebergaenge$Kulturgruppe_vorher, levels = gruppen),
+  Folgegruppe = factor(uebergaenge$Kulturgruppe_nachher, levels = gruppen)
+)
+matrix_vorwaerts <- prop.table(matrix_absolut, margin = 1)
+matrix_rueckwaerts <- prop.table(matrix_absolut, margin = 2)
+
+matrix_vorwaerts[is.nan(matrix_vorwaerts)] <- NA_real_
+matrix_rueckwaerts[is.nan(matrix_rueckwaerts)] <- NA_real_
+
+stopifnot(
+  sum(matrix_absolut) == nrow(uebergaenge),
+  all(abs(rowSums(matrix_vorwaerts, na.rm = TRUE)[rowSums(matrix_absolut) > 0] - 1) < 1e-10),
+  all(abs(colSums(matrix_rueckwaerts, na.rm = TRUE)[colSums(matrix_absolut) > 0] - 1) < 1e-10)
+)
+list(
+  Ohne_Vorwaertsverteilung = gruppen[rowSums(matrix_absolut) == 0],
+  Ohne_Rueckwaertsverteilung = gruppen[colSums(matrix_absolut) == 0]
+)
+
+matrix_absolut
+round(100 * matrix_vorwaerts, 1)
+round(100 * matrix_rueckwaerts, 1)
+```
+
+## 4. Übergangsmatrizen visualisieren
+
+Die Zellen zeigen die Wahrscheinlichkeit in Prozent. In den beiden Darstellungen unterscheidet sich die Richtung, in der sich die Werte zu 100 % summieren.
+
+```{r}
+#| fig-width: 11
+#| fig-height: 8
+heatmap_erstellen <- function(matrix, titel, untertitel) {
+  daten <- as.data.frame(matrix, responseName = "Wahrscheinlichkeit")
+
+  ggplot(daten, aes(Folgegruppe, Ausgangsgruppe, fill = Wahrscheinlichkeit)) +
+    geom_tile(colour = "white") +
+    geom_text(
+      aes(label = ifelse(is.na(Wahrscheinlichkeit), "", sprintf("%.1f", 100 * Wahrscheinlichkeit)),
+          colour = Wahrscheinlichkeit > 0.55),
+      size = 2.7, show.legend = FALSE
+    ) +
+    scale_colour_manual(values = c("FALSE" = "black", "TRUE" = "white")) +
+    scale_fill_gradient(
+      low = "#edf8e9", high = "#00441b", limits = c(0, 1),
+      labels = function(p) paste0(100 * p, " %"), na.value = "grey85"
+    ) +
+    coord_equal() +
+    labs(title = titel, subtitle = untertitel, x = "Kulturgruppe im Folgejahr",
+         y = "Kulturgruppe im Ausgangsjahr", fill = "Wahrscheinlichkeit") +
+    theme_minimal() +
+    theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 55, hjust = 1))
+}
+
+plot_vorwaerts <- heatmap_erstellen(matrix_vorwaerts, "Vorwärtsmatrix", "Je Ausgangsgruppe 100 %")
+plot_rueckwaerts <- heatmap_erstellen(matrix_rueckwaerts, "Rückwärtsmatrix", "Je Folgegruppe 100 %")
+
+plot_vorwaerts
+plot_rueckwaerts
+```
+
+## 5. Ergebnisse speichern
+
+Dokument 06 liest die Matrizen. Dokument 07 verwendet die einzelnen Jahresübergänge für die zeitliche Aufteilung.
+
+```{r}
+dir.create(pfad_matrizen, recursive = TRUE, showWarnings = FALSE)
+dir.create(pfad_visualisierung, recursive = TRUE, showWarnings = FALSE)
+
+matrizen <- list(
+  Matrix_absolut = matrix_absolut,
+  Matrix_vorwaerts = matrix_vorwaerts,
+  Matrix_rueckwaerts = matrix_rueckwaerts
+)
+for (name in names(matrizen)) {
+  saveRDS(matrizen[[name]], file.path(pfad_matrizen, paste0(name, ".rds")))
+  write.csv2(matrizen[[name]], file.path(pfad_matrizen, paste0(name, ".csv")))
+}
+saveRDS(uebergaenge, file.path(pfad_matrizen, "Kulturuebergaenge.rds"))
+
+ggsave(file.path(pfad_visualisierung, "Matrix_vorwaerts.png"), plot_vorwaerts,
+       width = 28, height = 21, units = "cm", dpi = 300, bg = "white")
+ggsave(file.path(pfad_visualisierung, "Matrix_rueckwaerts.png"), plot_rueckwaerts,
+       width = 28, height = 21, units = "cm", dpi = 300, bg = "white")
+```

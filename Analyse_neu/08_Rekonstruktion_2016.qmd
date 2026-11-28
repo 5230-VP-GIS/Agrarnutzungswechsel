@@ -1,0 +1,525 @@
+---
+title: "Rekonstruktion der Kulturgruppen 2016"
+lang: de
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: false
+    embed-resources: true
+execute:
+  warning: true
+  message: false
+---
+
+Aus der beobachteten Kulturgruppe 2017 wird für jeden geeigneten Zürcher Arealstatistik-Punkt die Verteilung der Kulturgruppen 2016 geschätzt.
+
+| Eingabe | Ausgabe |
+|------------------------------------|------------------------------------|
+| Zürcher Punkte und Zuordnungstabelle aus der Datenaufbereitung, Rückwärtsmatrix aus 05, Funktionen aus 06, swissBOUNDARIES3D für die Karten | Rekonstruktion als GeoPackage, CSV und RDS in `Analyse/Rekonstruktion_2016/` sowie Diagramme und Karten in `Visualisierungen/Rekonstruktion_2016/` |
+
+Dokument 09 verwendet die Rekonstruktion als RDS, damit die Punktgeometrien und Originalattribute verfügbar bleiben.
+
+Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
+
+------------------------------------------------------------------------
+
+## 0. Setup
+
+Die Pfade folgen der Projektstruktur der Datenaufbereitung.
+
+```{r}
+library(sf)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+layer_punkte <- "arealstatistik_nutzungsflaechen"
+pfad_klassen <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
+pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
+pfad_ausgabe <- file.path("Analyse", "Rekonstruktion_2016")
+pfad_visualisierung <- file.path("Visualisierungen", "Rekonstruktion_2016")
+```
+
+## 1. Punkte und Modell einlesen
+
+Wie in 05 werden Ackerflächen einschliesslich Brachen, Kunstwiesen und Dauergrünland berücksichtigt. Eine beobachtete Kulturgruppe von 2017 ist Voraussetzung für die Aufnahme in die Rekonstruktion.
+
+```{r}
+matrix_rueckwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_rueckwaerts.rds"))
+source(pfad_modell, encoding = "UTF-8", local = TRUE)
+stopifnot(any(!grepl("^[0-9]+$", rownames(matrix_rueckwaerts))))
+
+relevante_erscheinungen <- c(
+  "Acker", "Acker (Brache/Streifen)", "Grasland (Kunstwiese)",
+  "Grasland", "Grasland (Streue)"
+)
+klassen <- read.csv2(pfad_klassen, fileEncoding = "UTF-8-BOM", colClasses = "character")
+kulturgruppen <- klassen |>
+  filter(Erscheinung %in% relevante_erscheinungen, !is.na(Kulturgruppe), Kulturgruppe != "") |>
+  distinct(Kulturgruppe) |>
+  pull(Kulturgruppe)
+
+punkte <- st_read(pfad_punkte, layer = layer_punkte, quiet = TRUE)
+names(punkte) <- sub("^X(?=[0-9]{4}_)", "", names(punkte), perl = TRUE)
+stopifnot(
+  all(c("RELI", "2017_Kulturgruppe") %in% names(punkte)),
+  !anyNA(punkte$RELI), !anyDuplicated(punkte$RELI)
+)
+
+punkte_rekonstruktion <- punkte |>
+  mutate(Kulturgruppe_2017 = na_if(trimws(.data[["2017_Kulturgruppe"]]), "")) |>
+  filter(Kulturgruppe_2017 %in% kulturgruppen)
+
+if (nrow(punkte_rekonstruktion) == 0L) stop("Keine geeigneten Punkte mit einer Kulturgruppe 2017.")
+
+cat(sprintf("%d von %d Arealstatistik-Punkten berücksichtigt.
+", nrow(punkte_rekonstruktion), nrow(punkte)))
+punkte_rekonstruktion |> st_drop_geometry() |> count(Kulturgruppe_2017, sort = TRUE)
+```
+
+## 2. Top-3-Prognosen und Unsicherheit berechnen
+
+Die Wahrscheinlichkeiten werden je Kulturgruppe 2017 einmal berechnet und an die Punkte angehängt. Fehlt eine Rückwärtsverteilung, bleiben die Prognosefelder leer.
+
+```{r}
+gruppen_2017 <- sort(unique(punkte_rekonstruktion$Kulturgruppe_2017))
+
+prognosen_2016 <- bind_rows(lapply(gruppen_2017, function(gruppe) {
+  markov_prognose(gruppe, matrix_rueckwaerts) |>
+    mutate(Kulturgruppe_Folgejahr = gruppe)
+}))
+
+unsicherheit_2016 <- bind_rows(lapply(gruppen_2017, function(gruppe) {
+  markov_unsicherheit(gruppe, matrix_rueckwaerts) |>
+    mutate(Kulturgruppe_Folgejahr = gruppe)
+}))
+
+rekonstruktion_2016 <- punkte_rekonstruktion |>
+  left_join(markov_prognosen_wide(prognosen_2016),
+            by = c("Kulturgruppe_2017" = "Kulturgruppe_Folgejahr")) |>
+  left_join(unsicherheit_2016, by = c("Kulturgruppe_2017" = "Kulturgruppe_Folgejahr")) |>
+  mutate(Prognose_moeglich = !is.na(Prognose_Kulturgruppe_1))
+
+stopifnot(nrow(rekonstruktion_2016) == nrow(punkte_rekonstruktion))
+rekonstruktion_2016 |> st_drop_geometry() |> count(Prognose_moeglich)
+rekonstruktion_2016 |>
+  st_drop_geometry() |>
+  select(RELI, Kulturgruppe_2017, starts_with("Prognose_Kulturgruppe"), Top1, Top3, Abstand, Entropie) |>
+  head(10)
+```
+
+## 3. Breite Nutzungsgruppen berechnen
+
+Für die ergänzende Auswertung werden die Wahrscheinlichkeiten der Ackerkulturen zur Kategorie «Ackerland» summiert. Kunstwiese und Dauergrünland bleiben eigenständig.
+
+```{r}
+prognosen_gruppen_2016 <- markov_nutzungsgruppen(gruppen_2017, matrix_rueckwaerts)
+prognose_gruppen_top1 <- prognosen_gruppen_2016 |>
+  group_by(Kulturgruppe_Folgejahr) |>
+  slice_max(Wahrscheinlichkeit, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  rename(Prognose_Gruppe_2016 = Nutzungsgruppe, Wahrscheinlichkeit_Gruppe = Wahrscheinlichkeit)
+
+gruppen_wide <- prognosen_gruppen_2016 |>
+  mutate(Nutzungsgruppe = factor(Nutzungsgruppe, levels = c("Ackerland", "Kunstwiese", "Dauergrünland"))) |>
+  pivot_wider(
+    names_from = Nutzungsgruppe, values_from = Wahrscheinlichkeit,
+    names_prefix = "P_2016_", names_expand = TRUE, values_fill = 0
+  )
+
+rekonstruktion_2016 <- rekonstruktion_2016 |>
+  left_join(prognose_gruppen_top1, by = c("Kulturgruppe_2017" = "Kulturgruppe_Folgejahr")) |>
+  left_join(gruppen_wide, by = c("Kulturgruppe_2017" = "Kulturgruppe_Folgejahr"))
+
+stopifnot(nrow(rekonstruktion_2016) == nrow(punkte_rekonstruktion))
+```
+
+## 4. Häufigkeiten und Wahrscheinlichkeiten
+
+Die Häufigkeiten beruhen auf der jeweils wahrscheinlichsten Kulturgruppe bzw. der wahrscheinlichsten breiten Nutzungsgruppe. In den Häufigkeitstabellen sind Punkte ohne Prognose als fehlende Werte enthalten.
+
+```{r}
+haeufigkeit_2016 <- rekonstruktion_2016 |>
+  st_drop_geometry() |>
+  count(Prognose_Kulturgruppe_1, sort = TRUE) |>
+  mutate(Anteil = round(100 * n / sum(n), 2))
+
+haeufigkeit_gruppen_2016 <- rekonstruktion_2016 |>
+  st_drop_geometry() |>
+  group_by(Prognose_Gruppe_2016) |>
+  summarise(Anzahl = n(), Mittlere_Wahrscheinlichkeit = mean(Wahrscheinlichkeit_Gruppe) * 100,
+            .groups = "drop") |>
+  mutate(Anteil = 100 * Anzahl / sum(Anzahl))
+
+haeufigkeit_2016
+haeufigkeit_gruppen_2016
+rekonstruktion_2016 |>
+  st_drop_geometry() |>
+  filter(Prognose_moeglich) |>
+  summarise(Mittlere_Top1 = mean(Top1) * 100, Mittlere_Top3 = mean(Top3) * 100,
+            Mittlere_Entropie = mean(Entropie))
+```
+
+### 4.1 Häufigkeiten visualisieren
+
+Die Balken zeigen die Anzahl Arealstatistik-Punkte je Gruppe.
+
+```{r}
+plot_kulturgruppen_2016 <- haeufigkeit_2016 |>
+  filter(!is.na(Prognose_Kulturgruppe_1)) |>
+  ggplot(aes(
+    x = reorder(Prognose_Kulturgruppe_1, n),
+    y = n)) +
+  geom_col(
+    fill = "#238b45",
+    width = 0.7) +
+  geom_text(
+    aes(label = n),
+    hjust = -0.2,
+    size = 3) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.15))) +
+  coord_flip() +
+  labs(
+    title = "Rekonstruierte Kulturgruppen 2016",
+    subtitle = "Top-1-Prognosen je Kulturgruppe",
+    x = NULL,
+    y = "Anzahl AS-Punkte") +
+  theme_minimal() +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank())
+
+print(plot_kulturgruppen_2016)
+
+farben_gruppen <- c(
+  "Ackerland" = "#D9B44A",
+  "Kunstwiese" = "#91C875",
+  "Dauergrünland" = "#238b45")
+plot_nutzungsgruppen_2016 <- ggplot(
+  haeufigkeit_gruppen_2016,
+  aes(
+    x = Prognose_Gruppe_2016,
+    y = Anzahl,
+    fill = Prognose_Gruppe_2016)) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(
+      Anzahl, "\n",
+      sprintf("%.1f %%", Anteil))),
+    vjust = -0.4,
+    size = 3.5) +
+  scale_fill_manual(
+    values = farben_gruppen) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = "Rekonstruierte Nutzungsgruppen 2016",
+    subtitle = "Probabilistische Rückwärtsextrapolation",
+    x = NULL,
+    y = "Anzahl AS-Punkte") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank())
+
+print(plot_nutzungsgruppen_2016)
+```
+
+### 4.2 Verteilung der Prognosewahrscheinlichkeit
+
+Grundlage ist die Wahrscheinlichkeit der besten Kulturgruppenprognose pro Punkt.
+
+```{r}
+wahrscheinlichkeiten_2016 <- rekonstruktion_2016 |>
+  st_drop_geometry() |>
+  filter(!is.na(Top1)) |>
+  mutate(
+    Klasse = cut(
+      Top1 * 100,
+      breaks = seq(0, 100, 10),
+      include.lowest = TRUE,
+      labels = c(
+        "0–10%", "10.1–20%", "20.1–30%",
+        "30.1–40%", "40.1–50%", "50.1–60%",
+        "60.1–70%", "70.1–80%", "80.1–90%",
+        "90.1–100%"))) |>
+  count(Klasse, .drop = FALSE) |>
+  mutate(Anteil = if (sum(n) > 0L) n / sum(n) * 100 else 0)
+
+plot_wahrscheinlichkeit_2016 <- ggplot(
+  wahrscheinlichkeiten_2016,
+  aes(x = Klasse, y = n, fill = Klasse)) +
+  geom_col(width = 0.8) +
+  geom_text(
+    aes(label = n),
+    vjust = -0.4,
+    size = 3) +
+  scale_fill_manual(
+    values = c(
+      "0–10%"   = "#d9f0d3",
+      "10.1–20%"  = "#bde5b8",
+      "20.1–30%"  = "#a1d99b",
+      "30.1–40%"  = "#74c476",
+      "40.1–50%"  = "#41ab5d",
+      "50.1–60%"  = "#238b45",
+      "60.1–70%"  = "#006d2c",
+      "70.1–80%"  = "#005a24",
+      "80.1–90%"  = "#00441b",
+      "90.1–100%" = "#002d13")) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.1))) +
+  labs(
+    title = "Prognosewahrscheinlichkeiten der Rekonstruktion 2016",
+    subtitle = "Wahrscheinlichkeit der Top-1-Kulturgruppenprognose",
+    x = "Modellwahrscheinlichkeit",
+    y = "Anzahl AS-Punkte") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1))
+
+print(plot_wahrscheinlichkeit_2016)
+```
+
+## 5. Karten der Rekonstruktion
+
+Die Kulturgruppenkarte zeigt die Top-1-Prognose. Die Karte der breiten Nutzungsgruppen zeigt das Ergebnis nach Aggregation der Modellwahrscheinlichkeiten.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 8
+kanton <- st_read(
+  pfad_grenzen,
+  query = "SELECT * FROM tlm_kantonsgebiet WHERE kantonsnummer = 1",
+  quiet = TRUE
+) |>
+  st_transform(st_crs(rekonstruktion_2016))
+
+gemeinden <- st_read(
+  pfad_grenzen,
+  query = paste(
+    "SELECT * FROM tlm_hoheitsgebiet",
+    "WHERE kantonsnummer = 1 AND objektart = 'Gemeindegebiet'"
+  ),
+  quiet = TRUE
+) |>
+  st_transform(st_crs(rekonstruktion_2016))
+
+farben_kulturgruppen <- c(
+  "Kunstwiese" = "#7cc242", "Getreide" = "#e3a21a", "Mais" = "#c9372c", "Rüben" = "#7b4ea3",
+  "Kartoffeln" = "#8c5a2b", "Raps" = "#f5e663", "Sonnenblumen" = "#ef6c00",
+  "Körnerleguminosen" = "#2b8cbe", "Gemüse" = "#e377c2", "Brache" = "#d9c3a0",
+  "Übrige Ackerkulturen" = "#9e9e9e", "Dauergrünland" = "#1b6f35"
+)
+fehlende_farben <- setdiff(kulturgruppen, names(farben_kulturgruppen))
+farben_kulturgruppen <- c(
+  farben_kulturgruppen, stats::setNames(grDevices::hcl.colors(length(fehlende_farben), "Dark 3"), fehlende_farben)
+)
+
+karte_gruppen <- function(spalte, farben, titel, legende) {
+  ggplot() +
+    geom_sf(data = kanton, fill = "#f5f5f5", colour = NA) +
+    geom_sf(data = gemeinden, fill = NA, colour = "grey75", linewidth = 0.2) +
+    geom_sf(data = rekonstruktion_2016, aes(colour = .data[[spalte]]), size = 0.6) +
+    geom_sf(data = kanton, fill = NA, colour = "grey30", linewidth = 0.5) +
+    scale_colour_manual(values = farben, name = legende, na.value = "grey60",
+                        labels = function(x) ifelse(is.na(x), "Keine Prognose", x)) +
+    labs(title = titel, subtitle = "Kanton Zürich", caption = "Nutzungsflächen 2017–2025, swissBOUNDARIES3D") +
+    theme_void()
+}
+
+plot_karte_kulturgruppen <- karte_gruppen(
+  "Prognose_Kulturgruppe_1", farben_kulturgruppen, "Rekonstruierte Kulturgruppen 2016", "Kulturgruppe"
+)
+plot_karte_gruppen <- karte_gruppen(
+  "Prognose_Gruppe_2016", farben_gruppen, "Rekonstruierte breite Nutzungsgruppen 2016", "Nutzungsgruppe"
+)
+
+plot_karte_kulturgruppen
+plot_karte_gruppen
+```
+
+### 5.1 Prognoseunsicherheit kartieren
+
+Je höher die normalisierte Entropie, desto breiter ist die Wahrscheinlichkeit auf mögliche Kulturgruppen verteilt.
+
+```{r}
+rekonstruktion_2016 <- rekonstruktion_2016 |>
+  mutate(
+    Entropie_Klasse = cut(
+      Entropie,
+      breaks = seq(0, 1, 0.2),
+      include.lowest = TRUE,
+      labels = c(
+        "0.0–0.2",
+        "0.2–0.4",
+        "0.4–0.6",
+        "0.6–0.8",
+        "0.8–1.0")))
+
+# Anzahl Punkte pro Entropieklasse
+table(rekonstruktion_2016$Entropie_Klasse)
+
+# Karte der Prognoseunsicherheit
+plot_karte_entropie <- ggplot() +
+  geom_sf(
+    data = kanton,
+    fill = "#f5f5f5",
+    color = NA) +
+  geom_sf(
+    data = gemeinden,
+    fill = NA,
+    color = "grey75",
+    linewidth = 0.2) +
+  geom_sf(
+    data = rekonstruktion_2016,
+    aes(color = Entropie_Klasse),
+    size = 0.6,
+    show.legend = TRUE) +
+  geom_sf(
+    data = kanton,
+    fill = NA,
+    color = "grey30",
+    linewidth = 0.5) +
+  scale_color_manual(
+    values = c(
+      "0.0–0.2" = "#ffffb2",
+      "0.2–0.4" = "#fecc5c",
+      "0.4–0.6" = "#fd8d3c",
+      "0.6–0.8" = "#f03b20",
+      "0.8–1.0" = "#bd0026"),
+    drop = FALSE,
+    na.value = "grey60",
+    name = "Normalisierte\nEntropie") +
+  labs(
+    title = "Unsicherheit der Rekonstruktion 2016",
+    subtitle = "Normalisierte Entropie der Kulturgruppenprognose",
+    caption = "Datengrundlage: Kulturflächen 2017–2025, swissBOUNDARIES3D") +
+  theme_void() +
+  theme(
+    legend.position = "right",
+    plot.title = element_text(size = 14),
+    plot.subtitle = element_text(size = 11))
+
+print(plot_karte_entropie)
+```
+
+## 6. Ergebnisse speichern
+
+Das GeoPackage enthält eine Zeile pro berücksichtigtem Arealstatistik-Punkt.
+
+```{r}
+dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
+
+# Rekonstruktion als GeoPackage speichern
+st_write(
+  rekonstruktion_2016,
+  file.path(pfad_ausgabe, "Rekonstruktion_2016.gpkg"),
+  layer = "Rekonstruktion_2016",
+  delete_layer = TRUE,
+  quiet = TRUE)
+
+# Vollständige Attributtabelle ohne Geometrie
+write.csv2(
+  st_drop_geometry(rekonstruktion_2016),
+  file.path(pfad_ausgabe, "Rekonstruktion_2016.csv"),
+  row.names = FALSE)
+
+# Häufigkeit der prognostizierten Kulturgruppen
+write.csv2(
+  haeufigkeit_2016,
+  file.path(pfad_ausgabe, "Haeufigkeit_Kulturgruppen.csv"),
+  row.names = FALSE)
+
+# Häufigkeit der prognostizierten Nutzungsgruppen
+write.csv2(
+  haeufigkeit_gruppen_2016,
+  file.path(pfad_ausgabe, "Haeufigkeit_Nutzungsgruppen.csv"),
+  row.names = FALSE)
+
+# Verteilung der Top-1-Wahrscheinlichkeiten
+write.csv2(
+  wahrscheinlichkeiten_2016,
+  file.path(pfad_ausgabe, "Prognosewahrscheinlichkeiten.csv"),
+  row.names = FALSE)
+
+# Vollständige Rekonstruktion inklusive Geometrie
+saveRDS(
+  rekonstruktion_2016,
+  file.path(pfad_ausgabe, "Rekonstruktion_2016.rds"))
+
+# Top-3-Prognosen pro Kulturgruppe
+saveRDS(
+  prognosen_2016,
+  file.path(pfad_ausgabe, "Top3_Prognosen.rds"))
+
+# Wahrscheinlichkeiten der Nutzungsgruppen
+saveRDS(
+  prognosen_gruppen_2016,
+  file.path(pfad_ausgabe, "Nutzungsgruppen_Wahrscheinlichkeiten.rds"))
+
+# Visualisierunge speichern
+dir.create(pfad_visualisierung, recursive = TRUE, showWarnings = FALSE)
+
+# Häufigkeit der Kulturgruppen
+ggsave(
+  file.path(pfad_visualisierung, "Kulturgruppen_2016.png"),
+  plot = plot_kulturgruppen_2016,
+  width = 25, height = 18,
+  units = "cm", dpi = 300, bg = "white")
+
+# Häufigkeit der Nutzungsgruppen
+ggsave(
+  file.path(pfad_visualisierung, "Nutzungsgruppen_2016.png"),
+  plot = plot_nutzungsgruppen_2016,
+  width = 20, height = 15,
+  units = "cm", dpi = 300, bg = "white")
+
+# Verteilung der Prognosewahrscheinlichkeiten
+ggsave(
+  file.path(pfad_visualisierung, "Prognosewahrscheinlichkeiten.png"),
+  plot = plot_wahrscheinlichkeit_2016,
+  width = 25, height = 15,
+  units = "cm", dpi = 300, bg = "white")
+
+# Karte der Nutzungsgruppen
+ggsave(
+  file.path(pfad_visualisierung, "Karte_Nutzungsgruppen_2016.png"),
+  plot = plot_karte_gruppen,
+  width = 25, height = 22,
+  units = "cm", dpi = 300, bg = "white")
+
+# Karte der Prognoseunsicherheit
+ggsave(
+  file.path(pfad_visualisierung, "Karte_Entropie_2016.png"),
+  plot = plot_karte_entropie,
+  width = 25, height = 22,
+  units = "cm", dpi = 300, bg = "white")
+
+# Gespeichertes GeoPackage erneut einlesen
+kontrolle <- st_read(
+  file.path(pfad_ausgabe, "Rekonstruktion_2016.gpkg"),
+  quiet = TRUE)
+
+# Anzahl Punkte kontrollieren
+stopifnot(nrow(kontrolle) == nrow(rekonstruktion_2016))
+
+# Eindeutigkeit der Punktnummern überprüfen
+stopifnot(!anyDuplicated(kontrolle$RELI))
+
+cat("Rekonstruktion 2016 erfolgreich gespeichert.")
+
+ggsave(file.path(pfad_visualisierung, "Karte_Kulturgruppen_2016.png"), plot_karte_kulturgruppen,
+       width = 25, height = 22, units = "cm", dpi = 300, bg = "white")
+```

@@ -1,0 +1,912 @@
+---
+title: "Vergleich mit der Arealstatistik auf AS17-Ebene"
+lang: de
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: false
+    embed-resources: true
+execute:
+  warning: true
+  message: false
+---
+
+Dieses Dokument vergleicht die Rekonstruktion 2016 und die beobachteten Nutzungsflächen 2017 mit der Arealstatistik im Kanton Zürich. Die Erhebung 2013/18 wird je Punkt nach dem tatsächlichen Flugjahr `FJ18` gefiltert. Die Referenzklasse steht in `AS18_17`.
+
+| Flugjahr | Vergleichsgrösse | Zuordnung zu AS17 |
+|------------------------|------------------------|------------------------|
+| 2016 | Rekonstruierte Kulturgruppen | Aus den beobachteten AS17-Anteilen je Kulturgruppe in der Zeitreihe 2017–2025 |
+| 2017 | Beobachtete Nutzung an Punkten mit berücksichtigter Kulturgruppe 2017 | Direkte Zuordnung des beobachteten BLW-Codes über `BFS_NOAS04_17` |
+
+**Eingabe:** Zürcher Punkte, Zuordnungstabelle, Rückwärtsmatrix aus 05, Funktionen aus 06 und Rekonstruktion aus 08. Für die Karten wird swissBOUNDARIES3D verwendet. \
+**Ausgabe:** `Analyse/Vergleich_Arealstatistik/` und `Visualisierungen/Vergleich_Arealstatistik/`.
+
+Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
+
+------------------------------------------------------------------------
+
+## 0. Setup
+
+Die Eingaben und Ausgaben sind hier definiert.
+
+```{r}
+library(sf)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+layer_punkte <- "arealstatistik_nutzungsflaechen"
+pfad_klassen <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
+pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
+pfad_rekonstruktion <- file.path("Analyse", "Rekonstruktion_2016", "Rekonstruktion_2016.rds")
+pfad_ausgabe <- file.path("Analyse", "Vergleich_Arealstatistik")
+pfad_visualisierung <- file.path("Visualisierungen", "Vergleich_Arealstatistik")
+jahre <- 2017:2025
+```
+
+## 1. Daten einlesen
+
+Aus der Zuordnungstabelle wird die Klassennummer am Anfang von `BFS_NOAS04_17` herausgelöst. Fehlende und ungültige AS17-Werte werden als `NA` geführt.
+
+```{r}
+matrix_rueckwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_rueckwaerts.rds"))
+source(pfad_modell, encoding = "UTF-8", local = TRUE)
+stopifnot(any(!grepl("^[0-9]+$", rownames(matrix_rueckwaerts))))
+
+rekonstruktion_2016 <- readRDS(pfad_rekonstruktion)
+stopifnot(all(c("RELI", "FJ18", "AS18_17", "2017_blw_nr", "Kulturgruppe_2017",
+                "Prognose_Kulturgruppe_1", "Top1", "Entropie") %in% names(rekonstruktion_2016)))
+
+attribute <- st_read(pfad_punkte, layer = layer_punkte, quiet = TRUE) |>
+  st_drop_geometry()
+names(attribute) <- sub("^X(?=[0-9]{4}_)", "", names(attribute), perl = TRUE)
+spalten <- c(paste0(jahre, "_Kulturgruppe"), paste0(jahre, "_blw_nr"))
+stopifnot(all(c("RELI", spalten) %in% names(attribute)), !anyDuplicated(attribute$RELI))
+
+gueltige_as17 <- function(x) {
+  x <- suppressWarnings(as.integer(as.character(x)))
+  if_else(x %in% 1:17, x, NA_integer_)
+}
+
+klassen <- read.csv2(pfad_klassen, fileEncoding = "UTF-8-BOM", colClasses = "character")
+stopifnot(all(c("blw_nr", "BFS_NOAS04_17") %in% names(klassen)))
+zuordnung_blw_as17 <- klassen |>
+  transmute(
+    blw_nr = as.integer(blw_nr),
+    AS17_Klasse = gueltige_as17(sub("[[:space:]].*$", "", trimws(BFS_NOAS04_17)))
+  )
+stopifnot(!anyNA(zuordnung_blw_as17$blw_nr), !anyDuplicated(zuordnung_blw_as17$blw_nr))
+
+rekonstruktion_2016 |> st_drop_geometry() |> count(FJ18, sort = TRUE)
+```
+
+## 2. Kulturgruppen mit AS17 harmonisieren
+
+Die Gewichte basieren auf allen Zürcher Punktjahren 2017–2025, die zu einer Kulturgruppe des Modells gehören. Pro Gruppe wird der Anteil jeder AS17-Klasse aus dem beobachteten BLW-Code abgeleitet. So kann sich «Dauergrünland» auf Naturwiesen und Heimweiden (08) sowie Alpwirtschaftsflächen (09) verteilen. Punktjahre ohne AS17-Zuordnung behalten einen eigenen Anteil.
+
+```{r}
+anteile_as17 <- attribute |>
+  select(all_of(spalten)) |>
+  mutate(across(everything(), as.character)) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = c("Jahr", ".value"),
+    names_pattern = "^([0-9]{4})_(Kulturgruppe|blw_nr)$"
+  ) |>
+  mutate(Kulturgruppe = trimws(Kulturgruppe), blw_nr = as.integer(blw_nr)) |>
+  filter(Kulturgruppe %in% rownames(matrix_rueckwaerts)) |>
+  left_join(zuordnung_blw_as17, by = "blw_nr", na_matches = "never") |>
+  count(Kulturgruppe, AS17_Klasse, name = "Punktjahre") |>
+  group_by(Kulturgruppe) |>
+  mutate(Anteil_AS17 = Punktjahre / sum(Punktjahre)) |>
+  ungroup()
+
+stopifnot(all(abs(
+  (anteile_as17 |> summarise(Summe = sum(Anteil_AS17), .by = Kulturgruppe))$Summe - 1
+) < 1e-10))
+print(anteile_as17, n = Inf)
+
+# Bei einem Gleichstand bleibt die beste Klasse offen.
+beste_as17 <- function(daten, gruppenspalte, gewichtsspalte) {
+  daten |>
+    filter(!is.na(AS17_Klasse), .data[[gewichtsspalte]] > 0) |>
+    group_by(.data[[gruppenspalte]]) |>
+    filter(near(.data[[gewichtsspalte]], max(.data[[gewichtsspalte]]))) |>
+    filter(n() == 1L) |>
+    ungroup()
+}
+
+zuordnung_gruppe_top1 <- beste_as17(anteile_as17, "Kulturgruppe", "Anteil_AS17") |>
+  select(Kulturgruppe, AS17_Rekonstruktion = AS17_Klasse)
+
+zuordnung_gruppe_top1
+```
+
+## 3. Vergleichspunkte auswählen
+
+Für 2016 wird der Top-1-Kulturgruppe die häufigste bekannte AS17-Klasse dieser Gruppe zugewiesen. Für 2017 gibt der beobachtete BLW-Code die AS17-Klasse vor. Punkte ohne rekonstruierte bzw. beobachtete AS17-Klasse bleiben in der Auswertung und zählen als nicht vergleichbar.
+
+```{r}
+vergleich_2016 <- rekonstruktion_2016 |>
+  filter(FJ18 == 2016L) |>
+  left_join(zuordnung_gruppe_top1, by = c("Prognose_Kulturgruppe_1" = "Kulturgruppe")) |>
+  mutate(
+    AS17_Tatsaechlich = gueltige_as17(AS18_17),
+    Uebereinstimmung = AS17_Rekonstruktion == AS17_Tatsaechlich
+  )
+
+vergleich_2017 <- rekonstruktion_2016 |>
+  filter(FJ18 == 2017L) |>
+  mutate(blw_nr_2017 = as.integer(as.character(.data[["2017_blw_nr"]]))) |>
+  left_join(
+    rename(zuordnung_blw_as17, AS17_BLW = AS17_Klasse),
+    by = c("blw_nr_2017" = "blw_nr"),
+    na_matches = "never"
+  ) |>
+  mutate(
+    AS17_Tatsaechlich = gueltige_as17(AS18_17),
+    Uebereinstimmung = AS17_BLW == AS17_Tatsaechlich
+  )
+
+stopifnot(
+  nrow(vergleich_2016) == sum(rekonstruktion_2016$FJ18 == 2016L, na.rm = TRUE),
+  nrow(vergleich_2017) == sum(rekonstruktion_2016$FJ18 == 2017L, na.rm = TRUE)
+)
+
+berechne_uebereinstimmung <- function(daten) {
+  daten |>
+    st_drop_geometry() |>
+    summarise(
+      Anzahl_Punkte = n(),
+      Vergleichbar = sum(!is.na(Uebereinstimmung)),
+      Nicht_vergleichbar = sum(is.na(Uebereinstimmung)),
+      Uebereinstimmend = sum(Uebereinstimmung, na.rm = TRUE),
+      Abweichend = sum(!Uebereinstimmung, na.rm = TRUE),
+      Uebereinstimmung_Prozent =
+        if (Vergleichbar > 0L) 100 * Uebereinstimmend / Vergleichbar else NA_real_,
+      Abweichung_Prozent =
+        if (Vergleichbar > 0L) 100 * Abweichend / Vergleichbar else NA_real_)}
+
+# Vergleich 2016
+ergebnis_2016 <- berechne_uebereinstimmung(vergleich_2016)
+
+# Vergleich 2017
+ergebnis_2017 <- berechne_uebereinstimmung(vergleich_2017)
+
+print(ergebnis_2016)
+print(ergebnis_2017)
+```
+
+## 4. Konfusionsmatrizen
+
+Für die beiden Flugjahre werden die absoluten und relativen Häufigkeiten kreuztabelliert. Die relativen Werte beziehen sich jeweils auf eine vorhergesagte oder aus der beobachteten Nutzung abgeleitete AS17-Klasse.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 8
+# Vergleich 2016
+konfusion_2016 <- vergleich_2016 |>
+  st_drop_geometry() |>
+  filter(!is.na(Uebereinstimmung)) |>
+  count(
+    AS17_Rekonstruktion,
+    AS17_Tatsaechlich,
+    name = "Anzahl")
+
+# Vergleich 2017
+konfusion_2017 <- vergleich_2017 |>
+  st_drop_geometry() |>
+  filter(!is.na(Uebereinstimmung)) |>
+  count(
+    AS17_BLW,
+    AS17_Tatsaechlich,
+    name = "Anzahl")
+
+head(konfusion_2016, 15)
+head(konfusion_2017, 15)
+
+# Häufigste Abweichungen
+# Abweichungen 2016
+abweichungen_2016 <- konfusion_2016 |>
+  filter(AS17_Rekonstruktion != AS17_Tatsaechlich) |>
+  arrange(desc(Anzahl))
+
+# Abweichungen 2017
+abweichungen_2017 <- konfusion_2017 |>
+  filter(AS17_BLW != AS17_Tatsaechlich) |>
+  arrange(desc(Anzahl))
+
+# Die zehn häufigsten Abweichungen anzeigen
+head(abweichungen_2016, 10)
+head(abweichungen_2017, 10)
+
+# Alle 17 AS-Klassen definieren
+alle_klassen <- 1:17
+
+# Gemeinsame Prozentklassen
+prozent_klassen <- c(
+  "0–10%", "10.1–20%", "20.1–30%", "30.1–40%", "40.1–50%",
+  "50.1–60%", "60.1–70%", "70.1–80%", "80.1–90%", "90.1–100%")
+
+# Funktion zur Vervollständigung der Konfusionsmatrix
+berechne_konfusion_rel <- function(daten, blw_spalte) {
+  daten |>
+    rename(BLW_Klasse = {{ blw_spalte }}) |>
+    complete(
+      BLW_Klasse = alle_klassen,
+      AS17_Tatsaechlich = alle_klassen,
+      fill = list(Anzahl = 0)) |>
+    group_by(BLW_Klasse) |>
+    mutate(
+      Anteil = if (sum(Anzahl) > 0) {
+        Anzahl / sum(Anzahl) * 100
+      } else {
+        rep(0, n())},
+
+      Klasse = cut(
+        Anteil,
+        breaks = seq(0, 100, 10),
+        include.lowest = TRUE,
+        labels = prozent_klassen)) |>
+    ungroup() |>
+    mutate(
+      BLW_Klasse = factor(BLW_Klasse, levels = alle_klassen),
+      AS17_Tatsaechlich = factor(
+        AS17_Tatsaechlich,
+        levels = alle_klassen),
+      Klasse = factor(Klasse, levels = prozent_klassen))}
+
+# Konfusionsmatrix 2016
+konfusion_2016_rel <- berechne_konfusion_rel(
+  konfusion_2016,
+  AS17_Rekonstruktion)
+
+# Konfusionsmatrix 2017
+konfusion_2017_rel <- berechne_konfusion_rel(
+  konfusion_2017,
+  AS17_BLW)
+
+# Kontrolle: jeweils 289 Kombinationen
+nrow(konfusion_2016_rel)
+nrow(konfusion_2017_rel)
+
+# Diskrete Farbskala definieren
+farben_skala <- c(
+  "0–10%"   = "#edf8e9",
+  "10.1–20%"  = "#d9f0d3",
+  "20.1–30%"  = "#bde5b8",
+  "30.1–40%"  = "#a1d99b",
+  "40.1–50%"  = "#74c476",
+  "50.1–60%"  = "#41ab5d",
+  "60.1–70%"  = "#238b45",
+  "70.1–80%"  = "#006d2c",
+  "80.1–90%"  = "#005a24",
+  "90.1–100%" = "#00441b")
+
+# Plotfunktion für Konfusionsmatrizen
+plot_konfusion <- function(daten, titel, y_achse) {
+  ggplot(
+    daten,
+    aes(
+      x = AS17_Tatsaechlich,
+      y = BLW_Klasse,
+      fill = Klasse)) +
+    geom_tile(
+      color = "white",
+      linewidth = 0.3,
+      show.legend = TRUE) +
+    geom_text(
+      aes(
+        label = ifelse(
+          Anteil >= 0,
+          sprintf("%.1f", Anteil),
+          "")), size = 2.5) +
+    scale_fill_manual(
+      values = farben_skala,
+      limits = prozent_klassen,
+      breaks = prozent_klassen,
+      drop = FALSE,
+      name = "Anteil [%]") +
+    scale_x_discrete(drop = FALSE) +
+    scale_y_discrete(drop = FALSE) +
+    coord_equal() +
+    labs(
+      title = titel,
+      x = "Arealstatistik (AS17)",
+      y = y_achse) +
+    theme_minimal() +
+    theme(
+      panel.grid = element_blank(),
+      axis.text.x = element_text(size = 8),
+      axis.text.y = element_text(size = 8))}
+
+# Konfusionsmatrizen darstellen
+# Vergleich 2016
+plot_konfusion_2016 <- plot_konfusion(
+  konfusion_2016_rel,
+  "Vergleich Rekonstruktion und Arealstatistik 2016",
+  "Rekonstruktion 2016 (AS17)")
+
+# Vergleich 2017
+plot_konfusion_2017 <- plot_konfusion(
+  konfusion_2017_rel,
+  "Vergleich BLW-Kulturflächen und Arealstatistik 2017",
+  "BLW-Kulturflächen 2017 (AS17)")
+
+# Diagramme anzeigen
+print(plot_konfusion_2016)
+print(plot_konfusion_2017)
+```
+
+## 5. Übereinstimmung je AS17-Klasse
+
+Die Diagramme zeigen die Übereinstimmung in Prozent und die Anzahl abweichender Punkte, bezogen auf die jeweilige Nutzungsklasse der Rekonstruktion oder der beobachteten Nutzungsflächen.
+
+```{r}
+# Gemeinsame Funktion für beide Vergleiche
+berechne_genauigkeit_klasse <- function(daten, klassenspalte) {
+  daten |>
+    st_drop_geometry() |>
+    filter(!is.na(Uebereinstimmung)) |>
+    group_by(Klasse = {{ klassenspalte }}) |>
+    summarise(
+      Anzahl = n(),
+      Uebereinstimmend = sum(Uebereinstimmung),
+      Abweichend = sum(!Uebereinstimmung),
+      Uebereinstimmung_Prozent =
+        mean(Uebereinstimmung) * 100,
+      Abweichung_Prozent =
+        mean(!Uebereinstimmung) * 100,
+      .groups = "drop") |>
+    arrange(Klasse)}
+
+# Vergleich 2016
+genauigkeit_klasse_2016 <- berechne_genauigkeit_klasse(
+  vergleich_2016,
+  AS17_Rekonstruktion)
+
+# Vergleich 2017
+genauigkeit_klasse_2017 <- berechne_genauigkeit_klasse(
+  vergleich_2017,
+  AS17_BLW)
+
+# Ergebnisse anzeigen
+print(genauigkeit_klasse_2016)
+print(genauigkeit_klasse_2017)
+
+# Ergebnisse zusammenführen
+genauigkeit_klassen <- bind_rows(
+  genauigkeit_klasse_2016 |>
+    mutate(Vergleich = "2016 – Rekonstruktion"),
+  genauigkeit_klasse_2017 |>
+    mutate(Vergleich = "2017 – BLW")) |>
+  mutate(
+    Klasse = factor(Klasse, levels = 1:17))
+
+print(genauigkeit_klassen)
+
+# Übereinstimmung nach AS17-Klasse
+plot_genauigkeit_klassen <- ggplot(
+  genauigkeit_klassen,
+  aes(
+    x = Klasse,
+    y = Uebereinstimmung_Prozent,
+    fill = Vergleich)) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7) +
+  geom_text(
+    aes(
+      label = sprintf("%.1f %%", Uebereinstimmung_Prozent)),
+    position = position_dodge(width = 0.8),
+    hjust = -0.15,
+    size = 3) +
+  coord_flip() +
+  scale_x_discrete(drop = FALSE) +
+  scale_y_continuous(
+    limits = c(0, 110),
+    breaks = seq(0, 100, 20),
+    labels = function(x) paste0(x, "%")) +
+  scale_fill_manual(
+    values = c(
+      "2016 – Rekonstruktion" = "#238b45",
+      "2017 – BLW" = "#a1d99b")) +
+  labs(
+    title = "Übereinstimmung nach AS17-Klasse",
+    subtitle = "Vergleich der Rekonstruktion 2016 und der BLW-Kulturflächen 2017 mit der Arealstatistik",
+    x = "AS17-Klasse der BLW-Daten bzw. Rekonstruktion",
+    y = "Übereinstimmung",
+    fill = "Vergleich") +
+  theme_minimal() +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom")
+
+print(plot_genauigkeit_klassen)
+
+# Absolute Abweichungen pro Klasse
+plot_abweichungen_klassen <- ggplot(
+  genauigkeit_klassen,
+  aes(
+    x = Klasse,
+    y = Abweichend,
+    fill = Vergleich)) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7) +
+  coord_flip() +
+  scale_x_discrete(drop = FALSE) +
+  scale_fill_manual(
+    values = c(
+      "2016 – Rekonstruktion" = "#238b45",
+      "2017 – BLW" = "#a1d99b")) +
+  labs(
+    title = "Abweichungen nach AS17-Klasse",
+    subtitle = "Absolute Anzahl nicht übereinstimmender AS-Punkte",
+    x = "AS17-Klasse der BLW-Daten bzw. Rekonstruktion",
+    y = "Anzahl abweichender Punkte",
+    fill = "Vergleich") +
+  theme_minimal() +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom")
+
+print(plot_abweichungen_klassen)
+```
+
+## 6. Räumliche Verteilung der Abweichungen
+
+Farben unterscheiden Übereinstimmungen, Abweichungen und Punkte ohne vollständige AS17-Zuordnung.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 8
+kanton <- st_read(
+  pfad_grenzen,
+  query = "SELECT * FROM tlm_kantonsgebiet WHERE kantonsnummer = 1",
+  quiet = TRUE
+) |>
+  st_transform(st_crs(rekonstruktion_2016))
+
+gemeinden <- st_read(
+  pfad_grenzen,
+  query = paste(
+    "SELECT * FROM tlm_hoheitsgebiet",
+    "WHERE kantonsnummer = 1 AND objektart = 'Gemeindegebiet'"
+  ),
+  quiet = TRUE
+) |>
+  st_transform(st_crs(rekonstruktion_2016))
+
+# Funktion zur Klassifikation der Vergleichsergebnisse
+klassifiziere_vergleich <- function(daten) {
+  daten |>
+    mutate(
+      Vergleichsergebnis = case_when(
+        is.na(Uebereinstimmung) ~ "Nicht vergleichbar",
+        Uebereinstimmung ~ "Übereinstimmung",
+        TRUE ~ "Abweichung"
+      ),
+      Vergleichsergebnis = factor(
+        Vergleichsergebnis,
+        levels = c(
+          "Übereinstimmung",
+          "Abweichung",
+          "Nicht vergleichbar")))}
+
+vergleich_2016 <- klassifiziere_vergleich(vergleich_2016)
+vergleich_2017 <- klassifiziere_vergleich(vergleich_2017)
+
+# Häufigkeiten kontrollieren
+table(vergleich_2016$Vergleichsergebnis)
+table(vergleich_2017$Vergleichsergebnis)
+
+# Einheitliche Farben
+farben_vergleich <- c(
+  "Übereinstimmung" = "#238b45",
+  "Abweichung" = "#d73027",
+  "Nicht vergleichbar" = "#999999")
+
+# Kartenfunktion
+plot_vergleich_karte <- function(daten, titel, untertitel) {
+  ggplot() +
+    geom_sf(
+      data = kanton,
+      fill = "#f5f5f5",
+      color = NA) +
+    geom_sf(
+      data = gemeinden,
+      fill = NA,
+      color = "grey75",
+      linewidth = 0.2) +
+    geom_sf(
+      data = daten,
+      aes(color = Vergleichsergebnis),
+      size = 0.8,
+      alpha = 0.85) +
+    geom_sf(
+      data = kanton,
+      fill = NA,
+      color = "grey30",
+      linewidth = 0.5) +
+    scale_color_manual(
+      values = farben_vergleich,
+      drop = FALSE,
+      name = "Vergleichsergebnis") +
+    labs(
+      title = titel,
+      subtitle = untertitel,
+      caption = "Datengrundlage: BLW-Kulturflächen, Arealstatistik") +
+    theme_void() +
+    theme(
+      legend.position = "right")}
+
+plot_karte_vergleich_2016 <- plot_vergleich_karte(
+  vergleich_2016,
+  "Übereinstimmung zwischen Rekonstruktion und Arealstatistik 2016",
+  sprintf("Kanton Zürich – %s AS-Punkte", format(nrow(vergleich_2016), big.mark = "'")))
+
+print(plot_karte_vergleich_2016)
+
+plot_karte_vergleich_2017 <- plot_vergleich_karte(
+  vergleich_2017,
+  "Übereinstimmung zwischen BLW-Kulturflächen und Arealstatistik 2017",
+  sprintf("Kanton Zürich – %s AS-Punkte", format(nrow(vergleich_2017), big.mark = "'")))
+
+print(plot_karte_vergleich_2017)
+```
+
+## 7. Modellunsicherheit und Übereinstimmung
+
+Die AS17-Übereinstimmung wird nach Top-1-Wahrscheinlichkeit und normalisierter Entropie der Kulturgruppenprognose ausgewertet.
+
+```{r}
+# Übereinstimmung nach Top-1-Wahrscheinlichkeit
+vergleich_wahrscheinlichkeit <- vergleich_2016 |>
+  st_drop_geometry() |>
+  filter(
+    !is.na(Uebereinstimmung),
+    !is.na(Top1)) |>
+  mutate(
+    Wahrscheinlichkeitsklasse = cut(
+      Top1 * 100,
+      breaks = seq(0, 100, 10),
+      include.lowest = TRUE,
+      labels = c(
+        "0–10%", "10.1–20%", "20.1–30%",
+        "30.1–40%", "40.1–50%", "50.1–60%",
+        "60.1–70%", "70.1–80%", "80.1–90%",
+        "90.1–100%"))) |>
+  group_by(Wahrscheinlichkeitsklasse) |>
+  summarise(
+    Anzahl = n(),
+    Uebereinstimmend = sum(Uebereinstimmung),
+    Abweichend = sum(!Uebereinstimmung),
+    Uebereinstimmung_Prozent =
+      mean(Uebereinstimmung) * 100,
+    Mittlere_Wahrscheinlichkeit =
+      mean(Top1) * 100,
+    .groups = "drop")
+
+print(vergleich_wahrscheinlichkeit)
+
+# Diagramm der Übereinstimmung nach Wahrscheinlichkeit
+plot_vergleich_wahrscheinlichkeit <- ggplot(
+  vergleich_wahrscheinlichkeit,
+  aes(
+    x = Wahrscheinlichkeitsklasse,
+    y = Uebereinstimmung_Prozent)) +
+  geom_col(
+    fill = "#238b45",
+    width = 0.7) +
+  geom_text(
+    aes(
+      label = paste0(
+        sprintf("%.1f %%", Uebereinstimmung_Prozent),
+        "\n(n = ", Anzahl, ")")),
+    vjust = -0.4,
+    size = 3) +
+  scale_y_continuous(
+    limits = c(0, 115),
+    breaks = seq(0, 100, 20)) +
+  labs(
+    title = "AS-Übereinstimmung nach Prognosewahrscheinlichkeit",
+    subtitle = "Rekonstruktion 2016 – Kanton Zürich",
+    x = "Top-1-Modellwahrscheinlichkeit",
+    y = "Übereinstimmung mit der Arealstatistik [%]") +
+  theme_minimal() +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1))
+
+print(plot_vergleich_wahrscheinlichkeit)
+
+# Übereinstimmung nach Entropie
+vergleich_entropie <- vergleich_2016 |>
+  st_drop_geometry() |>
+  filter(
+    !is.na(Uebereinstimmung),
+    !is.na(Entropie)) |>
+  mutate(
+    Entropieklasse = cut(
+      Entropie,
+      breaks = seq(0, 1, 0.2),
+      include.lowest = TRUE,
+      labels = c(
+        "0.0–0.2",
+        "0.2–0.4",
+        "0.4–0.6",
+        "0.6–0.8",
+        "0.8–1.0"))) |>
+  group_by(Entropieklasse) |>
+  summarise(
+    Anzahl = n(),
+    Uebereinstimmend = sum(Uebereinstimmung),
+    Abweichend = sum(!Uebereinstimmung),
+    Uebereinstimmung_Prozent =
+      mean(Uebereinstimmung) * 100,
+    Mittlere_Entropie = mean(Entropie),
+    .groups = "drop")
+
+print(vergleich_entropie)
+
+# Diagramm der Übereinstimmung nach Entropie
+farben_entropie <- c(
+  "0.0–0.2" = "#ffffb2",
+  "0.2–0.4" = "#fecc5c",
+  "0.4–0.6" = "#fd8d3c",
+  "0.6–0.8" = "#f03b20",
+  "0.8–1.0" = "#bd0026")
+
+plot_vergleich_entropie <- ggplot(
+  vergleich_entropie,
+  aes(
+    x = Entropieklasse,
+    y = Uebereinstimmung_Prozent,
+    fill = Entropieklasse)) +
+  geom_col(width = 0.7) +
+  geom_text(
+    aes(
+      label = paste0(
+        sprintf("%.1f %%", Uebereinstimmung_Prozent),
+        "\n(n = ", Anzahl, ")")),
+    vjust = -0.4,
+    size = 3) +
+  scale_fill_manual(
+    values = farben_entropie,
+    drop = FALSE) +
+  scale_y_continuous(
+    limits = c(0, 115),
+    breaks = seq(0, 100, 20)) +
+  labs(
+    title = "AS-Übereinstimmung nach Prognoseunsicherheit",
+    subtitle = "Rekonstruktion 2016 – Kanton Zürich",
+    x = "Normalisierte Entropie",
+    y = "Übereinstimmung mit der Arealstatistik [%]") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank())
+
+print(plot_vergleich_entropie)
+
+# Zusammensetzung nach Wahrscheinlichkeitsklasse
+vergleich_klassen_wahrscheinlichkeit <- vergleich_2016 |>
+  st_drop_geometry() |>
+  filter(
+    !is.na(Uebereinstimmung),
+    !is.na(Top1)) |>
+  mutate(
+    Wahrscheinlichkeitsklasse = cut(
+      Top1 * 100,
+      breaks = seq(0, 100, 10),
+      include.lowest = TRUE)) |>
+  group_by(
+    Wahrscheinlichkeitsklasse,
+    AS17_Rekonstruktion) |>
+  summarise(
+    Anzahl = n(),
+    Uebereinstimmung_Prozent =
+      mean(Uebereinstimmung) * 100,
+    .groups = "drop") |>
+  arrange(
+    Wahrscheinlichkeitsklasse,
+    desc(Anzahl))
+
+print(vergleich_klassen_wahrscheinlichkeit, n = Inf)
+```
+
+## 8. Vollständige Modellverteilung auf AS17 übertragen
+
+Als zweite Methode wird die gesamte Modellwahrscheinlichkeit einer Kulturgruppe mit ihren beobachteten AS17-Anteilen gewichtet. Die Beiträge zur gleichen AS17-Klasse werden addiert. Nicht zugeordnete Wahrscheinlichkeitsmasse wird separat erfasst. Die höchste bekannte Klasse wird ausgewählt, sofern sie eindeutig ist.
+
+```{r}
+gruppen_2017 <- sort(unique(vergleich_2016$Kulturgruppe_2017))
+wahrscheinlichkeiten_gruppen <- bind_rows(lapply(gruppen_2017, function(gruppe) {
+  verteilung <- markov_rueckwaerts(gruppe, matrix_rueckwaerts)
+  if (is.null(verteilung)) return(NULL)
+
+  verteilung |>
+    filter(Wahrscheinlichkeit > 0) |>
+    mutate(Kulturgruppe_2017 = gruppe)
+}), data.frame(Kulturgruppe = character(), Wahrscheinlichkeit = numeric(),
+                Kulturgruppe_2017 = character()))
+
+prognosen_as17 <- wahrscheinlichkeiten_gruppen |>
+  left_join(anteile_as17, by = "Kulturgruppe", relationship = "many-to-many") |>
+  mutate(Beitrag = Wahrscheinlichkeit * coalesce(Anteil_AS17, 1)) |>
+  group_by(Kulturgruppe_2017, AS17_Klasse) |>
+  summarise(Wahrscheinlichkeit_AS17 = sum(Beitrag), .groups = "drop")
+
+kontrolle_zuordnung <- prognosen_as17 |>
+  group_by(Kulturgruppe_2017) |>
+  summarise(
+    Wahrscheinlichkeit_gesamt = sum(Wahrscheinlichkeit_AS17),
+    Wahrscheinlichkeit_ohne_AS17 = sum(Wahrscheinlichkeit_AS17[is.na(AS17_Klasse)]),
+    .groups = "drop"
+  )
+stopifnot(all(abs(kontrolle_zuordnung$Wahrscheinlichkeit_gesamt - 1) < 1e-10))
+kontrolle_zuordnung |> arrange(desc(Wahrscheinlichkeit_ohne_AS17))
+
+prognose_as17_top1 <- beste_as17(prognosen_as17, "Kulturgruppe_2017", "Wahrscheinlichkeit_AS17") |>
+  transmute(Kulturgruppe_2017, AS17_Aggregiert = AS17_Klasse,
+            P_AS17_Aggregiert = Wahrscheinlichkeit_AS17)
+
+vergleich_2016 <- vergleich_2016 |>
+  left_join(prognose_as17_top1, by = "Kulturgruppe_2017") |>
+  left_join(select(kontrolle_zuordnung, -Wahrscheinlichkeit_gesamt), by = "Kulturgruppe_2017") |>
+  mutate(Uebereinstimmung_Aggregiert = AS17_Aggregiert == AS17_Tatsaechlich)
+```
+
+### 8.1 Beide AS17-Prognosemethoden vergleichen
+
+Für den direkten Methodenvergleich werden Punkte mit einer AS17-Referenz und einer Prognose aus beiden Methoden verwendet. Die Übersicht der nicht zugeordneten Wahrscheinlichkeiten bezieht sich auf alle berücksichtigten Punkte mit berechenbarer Modellverteilung.
+
+```{r}
+vergleich_methoden <- vergleich_2016 |>
+  st_drop_geometry() |>
+  filter(
+    !is.na(Uebereinstimmung),
+    !is.na(Uebereinstimmung_Aggregiert))
+
+ergebnis_methoden <- vergleich_methoden |>
+  summarise(
+    Anzahl = n(),
+    Uebereinstimmung_Top1 =
+      if (n() > 0L) mean(Uebereinstimmung) * 100 else NA_real_,
+    Uebereinstimmung_Aggregiert =
+      if (n() > 0L) mean(Uebereinstimmung_Aggregiert) * 100 else NA_real_,
+    Veraenderung_Prozentpunkte =
+      Uebereinstimmung_Aggregiert -
+      Uebereinstimmung_Top1)
+
+print(ergebnis_methoden)
+
+# Unterschiede zwischen den Prognosemethoden
+unterschiede_methoden <- vergleich_methoden |>
+  summarise(
+    Anzahl = n(),
+    Gleiche_AS17_Prognose =
+      sum(AS17_Rekonstruktion == AS17_Aggregiert),
+    Unterschiedliche_AS17_Prognose =
+      sum(AS17_Rekonstruktion != AS17_Aggregiert),
+    Anteil_Unterschiedlich =
+      if (n() > 0L) mean(AS17_Rekonstruktion != AS17_Aggregiert) * 100 else NA_real_,
+    Nur_Top1_richtig = sum(
+      Uebereinstimmung & !Uebereinstimmung_Aggregiert),
+    Nur_Aggregation_richtig = sum(
+      !Uebereinstimmung & Uebereinstimmung_Aggregiert))
+
+print(unterschiede_methoden)
+
+vergleich_2016 |>
+  st_drop_geometry() |>
+  group_by(Kulturgruppe_2017, Wahrscheinlichkeit_ohne_AS17) |>
+  summarise(Anzahl = n(), Ohne_Top1_AS17 = sum(is.na(AS17_Rekonstruktion)), .groups = "drop") |>
+  arrange(desc(Wahrscheinlichkeit_ohne_AS17))
+```
+
+## 9. Ergebnisse speichern
+
+Die Vergleichspunkte behalten die Resultate beider AS17-Prognosemethoden. Die Anteile je Kulturgruppe werden mitgespeichert, damit die Harmonisierung nachvollziehbar bleibt.
+
+```{r}
+dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
+
+# Vergleich 2016
+st_write(vergleich_2016, file.path(pfad_ausgabe, "Vergleich_2016.gpkg"), delete_dsn = TRUE, quiet = TRUE)
+
+# Vergleich 2017
+st_write(vergleich_2017, file.path(pfad_ausgabe, "Vergleich_2017.gpkg"), delete_dsn = TRUE, quiet = TRUE)
+
+# Zusammenfassende Ergebnisse
+write.csv2(ergebnis_2016, file.path(pfad_ausgabe, "Uebereinstimmung_2016.csv"), row.names = FALSE)
+
+write.csv2(ergebnis_2017, file.path(pfad_ausgabe, "Uebereinstimmung_2017.csv"), row.names = FALSE)
+
+# Relative Konfusionsmatrizen
+write.csv2(konfusion_2016_rel,file.path(pfad_ausgabe, "Konfusionsmatrix_2016.csv"),row.names = FALSE)
+
+write.csv2(konfusion_2017_rel, file.path(pfad_ausgabe, "Konfusionsmatrix_2017.csv"), row.names = FALSE)
+
+# Vollständige Vergleichsobjekte für spätere Analysen
+saveRDS(vergleich_2016, file.path(pfad_ausgabe, "Vergleich_2016.rds"))
+
+saveRDS(vergleich_2017, file.path(pfad_ausgabe, "Vergleich_2017.rds"))
+
+write.csv2(anteile_as17, file.path(pfad_ausgabe, "AS17_Anteile_Kulturgruppen.csv"), row.names = FALSE)
+write.csv2(prognosen_as17, file.path(pfad_ausgabe, "AS17_Prognosewahrscheinlichkeiten.csv"), row.names = FALSE)
+write.csv2(ergebnis_methoden, file.path(pfad_ausgabe, "Vergleich_AS17_Prognosemethoden.csv"), row.names = FALSE)
+
+dir.create(pfad_visualisierung, recursive = TRUE, showWarnings = FALSE)
+
+# Diagramme speichern
+# Konfusionsmatrix 2016
+ggsave(
+  file.path(pfad_visualisierung, "Konfusionsmatrix_2016.png"),
+  plot = plot_konfusion_2016,
+  width = 24, height = 20,
+  units = "cm", dpi = 300, bg = "white")
+
+# Konfusionsmatrix 2017
+ggsave(
+  file.path(pfad_visualisierung, "Konfusionsmatrix_2017.png"),
+  plot = plot_konfusion_2017,
+  width = 24, height = 20,
+  units = "cm", dpi = 300, bg = "white")
+
+# Übereinstimmung nach AS17-Klasse
+ggsave(
+  file.path(pfad_visualisierung, "Uebereinstimmung_Klassen.png"),
+  plot = plot_genauigkeit_klassen,
+  width = 25, height = 18,
+  units = "cm", dpi = 300, bg = "white")
+
+# Absolute Abweichungen nach AS17-Klasse
+ggsave(
+  file.path(pfad_visualisierung, "Abweichungen_Klassen.png"),
+  plot = plot_abweichungen_klassen,
+  width = 25, height = 18,
+  units = "cm", dpi = 300, bg = "white")
+
+# AS-Übereinstimmung nach Top-1-Wahrscheinlichkeit
+ggsave(
+  file.path(pfad_visualisierung, "Uebereinstimmung_Wahrscheinlichkeit.png"),
+  plot = plot_vergleich_wahrscheinlichkeit,
+  width = 24, height = 17,
+  units = "cm", dpi = 300, bg = "white")
+
+# AS-Übereinstimmung nach Entropie
+ggsave(
+  file.path(pfad_visualisierung, "Uebereinstimmung_Entropie.png"),
+  plot = plot_vergleich_entropie,
+  width = 22, height = 16,
+  units = "cm", dpi = 300, bg = "white")
+
+# Karten speichern
+
+# Räumliche Übereinstimmung 2016
+ggsave(
+  file.path(pfad_visualisierung, "Karte_Vergleich_2016.png"),
+  plot = plot_karte_vergleich_2016,
+  width = 25, height = 22,
+  units = "cm", dpi = 300, bg = "white")
+
+# Räumliche Übereinstimmung 2017
+ggsave(
+  file.path(pfad_visualisierung, "Karte_Vergleich_2017.png"),
+  plot = plot_karte_vergleich_2017,
+  width = 25, height = 22,
+  units = "cm", dpi = 300, bg = "white")
+```

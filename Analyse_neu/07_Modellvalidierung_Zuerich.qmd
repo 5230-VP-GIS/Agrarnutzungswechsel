@@ -1,0 +1,653 @@
+---
+title: "Modellvalidierung im Kanton Zürich"
+lang: de
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: false
+    embed-resources: true
+execute:
+  warning: true
+  message: false
+---
+
+Die Kulturgruppe von 2021 wird aus der beobachteten Kulturgruppe von 2022 geschätzt. Das Markov-Modell wird mit dem Referenzmodell verglichen, das dieselbe Gruppe wie im Folgejahr vorhersagt.
+
+**Eingabe:** Jahresübergänge aus Dokument 05 und Funktionen aus Dokument 06. \
+**Ausgabe:** Trefferquoten, Konfusionsmatrix, Kalibrierung und Trainingsmatrix in `Analyse/Modellvalidierung_Zuerich/`. Diagramme stehen in `Visualisierungen/Modellvalidierung_Zuerich/`.
+
+Die Validierung bezieht sich auf Zeiten und Flächen mit beobachteten Übergängen im Kanton Zürich. Für BL, BS und SO liegt in der Datenaufbereitung nur 2025 vor.
+
+Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
+
+------------------------------------------------------------------------
+
+## 0. Setup
+
+Das Zieljahr ist hier zentral definiert. Das Folgejahr ergibt sich daraus.
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
+pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
+pfad_ausgabe <- file.path("Analyse", "Modellvalidierung_Zuerich")
+pfad_visualisierung <- file.path("Visualisierungen", "Modellvalidierung_Zuerich")
+validierungsjahr <- 2021L
+```
+
+## 1. Training und Validierung trennen
+
+Das Training verwendet alle Jahrespaare ohne Beteiligung des Zieljahrs. Das Jahrespaar vom Zieljahr zum Folgejahr bildet die Validierungsstichprobe. Dieselben Punkte können in anderen Jahren zum Training beitragen.
+
+```{r}
+source(pfad_modell, encoding = "UTF-8", local = TRUE)
+uebergaenge <- readRDS(file.path(pfad_matrizen, "Kulturuebergaenge.rds"))
+stopifnot(all(c("Kulturgruppe_vorher", "Kulturgruppe_nachher") %in% names(uebergaenge)))
+
+trainingsdaten <- uebergaenge |>
+  filter(Jahr != validierungsjahr, Jahr_nachher != validierungsjahr)
+validierungsdaten <- uebergaenge |>
+  filter(Jahr == validierungsjahr, Jahr_nachher == validierungsjahr + 1L)
+
+if (nrow(trainingsdaten) == 0L || nrow(validierungsdaten) == 0L) {
+  stop("Für das gewählte Jahr fehlen Trainings- oder Validierungsübergänge.")
+}
+
+trainingsdaten |> count(Jahr, Jahr_nachher)
+validierungsdaten |> count(Jahr, Jahr_nachher)
+```
+
+## 2. Rückwärtsmatrix aus Trainingsdaten berechnen
+
+Die Spalten der Matrix werden auf die jeweilige Spaltensumme normiert.
+
+```{r}
+# Kulturgruppen der Trainingsdaten bestimmen
+gruppen_training <- sort(unique(c(
+  trainingsdaten$Kulturgruppe_vorher,
+  trainingsdaten$Kulturgruppe_nachher)))
+
+# Absolute Übergangsmatrix
+matrix_training_absolut <- table(
+  factor(
+    trainingsdaten$Kulturgruppe_vorher,
+    levels = gruppen_training),
+  factor(
+    trainingsdaten$Kulturgruppe_nachher,
+    levels = gruppen_training))
+
+# Rückwärtswahrscheinlichkeiten berechnen
+matrix_training_rueckwaerts <- prop.table(
+  matrix_training_absolut,
+  margin = 2)
+
+matrix_training_rueckwaerts[is.nan(matrix_training_rueckwaerts)] <- NA_real_
+stopifnot(all(abs(
+  colSums(matrix_training_rueckwaerts, na.rm = TRUE)[colSums(matrix_training_absolut) > 0] - 1
+) < 1e-10))
+dim(matrix_training_rueckwaerts)
+```
+
+## 3. Prognosen erzeugen und bewerten
+
+Für jede beobachtete Folgegruppe werden bis zu drei mögliche Vorjahresgruppen ermittelt. Ein Punkt ohne Modellprognose zählt bei den Top-1- bis Top-3-Trefferquoten als verfehlt. Die Anzahl solcher Punkte wird separat ausgewiesen.
+
+```{r}
+gruppen_folgejahr <- sort(unique(validierungsdaten$Kulturgruppe_nachher))
+prognosen <- bind_rows(lapply(gruppen_folgejahr, function(gruppe) {
+  markov_prognose(gruppe, matrix_training_rueckwaerts) |>
+    mutate(Kulturgruppe_Folgejahr = gruppe)
+}))
+
+validierung <- validierungsdaten |>
+  rename(
+    Kulturgruppe_Zieljahr = Kulturgruppe_vorher,
+    Kulturgruppe_Folgejahr = Kulturgruppe_nachher
+  ) |>
+  left_join(markov_prognosen_wide(prognosen), by = "Kulturgruppe_Folgejahr") |>
+  mutate(
+    Prognose_moeglich = !is.na(Prognose_Kulturgruppe_1),
+    Treffer_Top1 = coalesce(Kulturgruppe_Zieljahr == Prognose_Kulturgruppe_1, FALSE),
+    Treffer_Top2 = Treffer_Top1 | coalesce(Kulturgruppe_Zieljahr == Prognose_Kulturgruppe_2, FALSE),
+    Treffer_Top3 = Treffer_Top2 | coalesce(Kulturgruppe_Zieljahr == Prognose_Kulturgruppe_3, FALSE),
+    Prognose_Referenz = Kulturgruppe_Folgejahr,
+    Treffer_Referenz = Kulturgruppe_Zieljahr == Prognose_Referenz
+  )
+
+stopifnot(nrow(validierung) == nrow(validierungsdaten))
+head(validierung, 10)
+```
+
+## 4. Trefferquoten und Konfusionsmatrix
+
+Die Trefferquoten beziehen sich auf die gesamte Validierungsstichprobe. Die Konfusionsmatrix zeigt unter den Punkten mit Prognose die Verteilung der vorhergesagten Gruppen je beobachteter Gruppe.
+
+```{r}
+genauigkeit <- validierung |>
+  summarise(
+    Anzahl_Punkte = n(),
+    Anzahl_Prognosen = sum(Prognose_moeglich),
+    Keine_Prognose = sum(!Prognose_moeglich),
+    Referenz = mean(Treffer_Referenz) * 100,
+    Top1 = mean(Treffer_Top1) * 100,
+    Top2 = mean(Treffer_Top2) * 100,
+    Top3 = mean(Treffer_Top3) * 100)
+
+print(genauigkeit, width = Inf)
+
+# Visualisierung der Modellvalidierung
+# Allgemeine Prognosegenauigkeit
+genauigkeit_long <- genauigkeit |>
+  select(Referenz, Top1, Top2, Top3) |>
+  pivot_longer(
+    cols = everything(),
+    names_to = "Modell",
+    values_to = "Trefferquote") |>
+  mutate(
+    Modell = factor(
+      Modell,
+      levels = c("Referenz", "Top1", "Top2", "Top3"),
+      labels = c("Referenzmodell", "Top 1", "Top 2", "Top 3")))
+
+plot_genauigkeit <- ggplot(
+  genauigkeit_long,
+  aes(x = Modell, y = Trefferquote, fill = Modell)) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = sprintf("%.1f %%", Trefferquote)),
+    vjust = -0.5,
+    size = 4) +
+  scale_fill_manual(
+    values = c(
+      "Referenzmodell" = "grey60",
+      "Top 1" = "#a1d99b",
+      "Top 2" = "#41ab5d",
+      "Top 3" = "#006d2c")) +
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 10),
+    labels = function(x) paste0(x, " %")) +
+  labs(
+    title = "Modellvalidierung – Kanton Zürich",
+    subtitle = paste("Rückwärtsrekonstruktion der Kulturgruppen für", validierungsjahr),
+    x = NULL,
+    y = "Trefferquote") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank())
+
+print(plot_genauigkeit)
+```
+
+### 4.1 Trefferquoten nach Kulturgruppe und Wechsel
+
+Die Auswertung nach Kulturgruppe verwendet die beobachtete Gruppe im Zieljahr. Ein Wechsel liegt vor, wenn sich die Kulturgruppen in den beiden Jahren unterscheiden.
+
+```{r}
+genauigkeit_kultur <- validierung |>
+  group_by(Kulturgruppe_Zieljahr) |>
+  summarise(
+    Anzahl = n(),
+    Referenz = mean(Treffer_Referenz) * 100,
+    Top1 = mean(Treffer_Top1) * 100,
+    Top2 = mean(Treffer_Top2) * 100,
+    Top3 = mean(Treffer_Top3) * 100,
+    .groups = "drop") |>
+  arrange(desc(Anzahl))
+
+# Genauigkeit bei stabilen und wechselnden Kulturen
+genauigkeit_wechsel <- validierung |>
+  mutate(
+    Nutzungswechsel = if_else(
+      Kulturgruppe_Zieljahr == Kulturgruppe_Folgejahr,
+      "Kein Wechsel",
+      "Kulturgruppenwechsel")) |>
+  group_by(Nutzungswechsel) |>
+  summarise(
+    Anzahl = n(),
+    Referenz = mean(Treffer_Referenz) * 100,
+    Top1 = mean(Treffer_Top1) * 100,
+    Top2 = mean(Treffer_Top2) * 100,
+    Top3 = mean(Treffer_Top3) * 100,
+    .groups = "drop")
+
+print(genauigkeit_kultur, width = Inf)
+print(genauigkeit_wechsel, width = Inf)
+
+# Prognosegenauigkeit pro Kulturgruppe visualisieren
+genauigkeit_kultur_long <- genauigkeit_kultur |>
+  slice_max(Anzahl, n = 15, with_ties = FALSE) |>
+  mutate(
+    Kultur = Kulturgruppe_Zieljahr,
+    Kultur = factor(Kultur, levels = rev(Kultur))) |>
+  pivot_longer(
+    cols = c(Top1, Top2, Top3),
+    names_to = "Modell",
+    values_to = "Trefferquote")
+
+plot_genauigkeit_kultur <- ggplot(
+  genauigkeit_kultur_long,
+  aes(
+    x = Kultur,
+    y = Trefferquote,
+    fill = Modell)) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7) +
+  scale_fill_manual(
+    values = c(
+      "Top1" = "#a1d99b",
+      "Top2" = "#41ab5d",
+      "Top3" = "#006d2c"
+    ),
+    labels = c("Top 1", "Top 2", "Top 3")) +
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 10),
+    labels = function(x) paste0(x, " %")) +
+  coord_flip() +
+  labs(
+    title = "Prognosegenauigkeit nach Kulturgruppe",
+    subtitle = paste("Validierungsjahr", validierungsjahr),
+    x = NULL,
+    y = "Trefferquote",
+    fill = "Prognose") +
+  theme_minimal() +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom")
+
+print(plot_genauigkeit_kultur)
+
+# Genauigkeit bei Kulturgruppenwechseln visualisieren
+genauigkeit_wechsel_long <- genauigkeit_wechsel |>
+  pivot_longer(
+    cols = c(Referenz, Top1, Top2, Top3),
+    names_to = "Modell",
+    values_to = "Trefferquote") |>
+  mutate(
+    Modell = factor(
+      Modell,
+      levels = c("Referenz", "Top1", "Top2", "Top3"),
+      labels = c("Referenzmodell", "Top 1", "Top 2", "Top 3")))
+
+plot_genauigkeit_wechsel <- ggplot(
+  genauigkeit_wechsel_long,
+  aes(
+    x = Modell,
+    y = Trefferquote,
+    fill = Nutzungswechsel)) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7) +
+  geom_text(
+    aes(label = sprintf("%.1f %%", Trefferquote)),
+    position = position_dodge(width = 0.8),
+    vjust = -0.5,
+    size = 3.5) +
+  scale_fill_manual(
+    values = c(
+      "Kein Wechsel" = "#a1d99b",
+      "Kulturgruppenwechsel" = "#006d2c")) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 10),
+    labels = function(x) paste0(x, " %"),
+    expand = expansion(mult = c(0, 0.08))) +
+  labs(
+    title = "Prognosegenauigkeit bei Kulturgruppenwechseln",
+    subtitle = paste("Modellvalidierung Zürich", validierungsjahr),
+    x = NULL,
+    y = "Trefferquote",
+    fill = NULL) +
+  theme_minimal() +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom")
+
+print(plot_genauigkeit_wechsel)
+```
+
+### 4.2 Konfusionsmatrix
+
+Die Werte in den Zeilen sind Anteile in Prozent. Grau markiert Zeilen ohne berechenbare Prognosen.
+
+```{r}
+#| fig-width: 11
+#| fig-height: 8
+gruppen_diagramm <- sort(unique(c(
+  validierung$Kulturgruppe_Zieljahr, na.omit(validierung$Prognose_Kulturgruppe_1)
+)))
+
+konfusionsmatrix <- validierung |>
+  filter(Prognose_moeglich) |>
+  count(Kulturgruppe_Zieljahr, Prognose_Kulturgruppe_1, name = "Anzahl")
+
+konfusionsmatrix_rel <- konfusionsmatrix |>
+  complete(Kulturgruppe_Zieljahr = gruppen_diagramm,
+           Prognose_Kulturgruppe_1 = gruppen_diagramm, fill = list(Anzahl = 0L)) |>
+  group_by(Kulturgruppe_Zieljahr) |>
+  mutate(Anteil = if (sum(Anzahl) > 0L) Anzahl / sum(Anzahl) else NA_real_) |>
+  ungroup()
+
+# Konfusionsmatrix als Heatmap darstellen
+plot_konfusionsmatrix <- konfusionsmatrix_rel |>
+  filter(
+    Kulturgruppe_Zieljahr %in% gruppen_diagramm,
+    Prognose_Kulturgruppe_1 %in% gruppen_diagramm) |>
+  mutate(
+    Kulturgruppe_Zieljahr = factor(
+      Kulturgruppe_Zieljahr, levels = rev(gruppen_diagramm)),
+    Prognose_Kulturgruppe_1 = factor(
+      Prognose_Kulturgruppe_1, levels = gruppen_diagramm),
+
+    # Einteilung in 10%-Klassen
+    Klasse = cut(
+      Anteil * 100,
+      breaks = seq(0, 100, 10),
+      include.lowest = TRUE,
+      labels = c(
+        "0–10%", "10.1–20%", "20.1–30%", "30.1–40%",
+        "40.1–50%", "50.1–60%", "60.1–70%", "70.1–80%",
+        "80.1–90%", "90.1–100%"))) |>
+  ggplot(aes(
+    x = Prognose_Kulturgruppe_1,
+    y = Kulturgruppe_Zieljahr,
+    fill = Klasse)) +
+  geom_tile(
+    color = "white",
+    show.legend = TRUE) +
+  geom_text(
+    aes(
+      label = if_else(is.na(Anteil), "", sprintf("%.1f", Anteil * 100)),
+      color = Anteil > 0.5),
+    size = 2.5) +
+  scale_color_manual(
+    values = c("FALSE" = "black", "TRUE" = "white"),
+    guide = "none") +
+  scale_fill_manual(
+    values = c(
+      "0–10%"   = "#d9f0d3",
+      "10.1–20%"  = "#bde5b8",
+      "20.1–30%"  = "#a1d99b",
+      "30.1–40%"  = "#74c476",
+      "40.1–50%"  = "#41ab5d",
+      "50.1–60%"  = "#238b45",
+      "60.1–70%"  = "#006d2c",
+      "70.1–80%"  = "#005a24",
+      "80.1–90%"  = "#00441b",
+      "90.1–100%" = "#002d13"),
+    drop = FALSE,
+    na.value = "grey80",
+    name = "Anteil") +
+  scale_x_discrete(
+    position = "top",
+    drop = FALSE) +
+  scale_y_discrete(drop = FALSE) +
+  coord_equal() +
+  labs(
+    title = "Konfusionsmatrix – Modellvalidierung Zürich",
+    subtitle = paste("Top-1-Prognose für", validierungsjahr),
+    x = "Prognostizierte Kulturgruppe",
+    y = "Tatsächliche Kulturgruppe") +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x.top = element_text(
+      angle = 90,
+      hjust = 1,
+      vjust = 0.5))
+
+print(plot_konfusionsmatrix)
+```
+
+## 5. Trefferquoten für breite Nutzungsgruppen
+
+Für Ackerland, Kunstwiese und Dauergrünland wird die wahrscheinlichste Kategorie aus der aggregierten Verteilung mit dem Referenzmodell verglichen. Die breite Kategorie der Top-1-Kulturgruppe wird ebenfalls ausgewiesen.
+
+```{r}
+prognosen_gruppen <- markov_nutzungsgruppen(gruppen_folgejahr, matrix_training_rueckwaerts)
+prognose_gruppen_top1 <- prognosen_gruppen |>
+  group_by(Kulturgruppe_Folgejahr) |>
+  slice_max(Wahrscheinlichkeit, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  rename(Prognose_Nutzungsgruppe = Nutzungsgruppe, Wahrscheinlichkeit_Gruppe = Wahrscheinlichkeit)
+
+validierung_gruppen <- validierung |>
+  left_join(prognose_gruppen_top1, by = "Kulturgruppe_Folgejahr") |>
+  mutate(
+    Nutzungsgruppe = zu_nutzungsgruppe(Kulturgruppe_Zieljahr),
+    Treffer_Referenz = Nutzungsgruppe == zu_nutzungsgruppe(Kulturgruppe_Folgejahr),
+    Treffer_Top1_Kulturgruppe = coalesce(
+      Nutzungsgruppe == zu_nutzungsgruppe(Prognose_Kulturgruppe_1), FALSE
+    ),
+    Treffer_Aggregiert = coalesce(Nutzungsgruppe == Prognose_Nutzungsgruppe, FALSE)
+  )
+
+treffer_nutzungsgruppen <- function(daten) {
+  daten |>
+    summarise(
+      Anzahl = n(),
+      Referenz = mean(Treffer_Referenz) * 100,
+      Top1_Kulturgruppe = mean(Treffer_Top1_Kulturgruppe) * 100,
+      Aggregiert = mean(Treffer_Aggregiert) * 100,
+      .groups = "drop"
+    )
+}
+
+genauigkeit_gruppen <- treffer_nutzungsgruppen(validierung_gruppen)
+genauigkeit_pro_gruppe <- validierung_gruppen |>
+  group_by(Nutzungsgruppe) |>
+  treffer_nutzungsgruppen()
+
+genauigkeit_gruppen
+genauigkeit_pro_gruppe
+
+plot_genauigkeit_gruppen <- genauigkeit_pro_gruppe |>
+  pivot_longer(c(Referenz, Top1_Kulturgruppe, Aggregiert), names_to = "Modell", values_to = "Trefferquote") |>
+  ggplot(aes(Nutzungsgruppe, Trefferquote, fill = Modell)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = c(Referenz = "grey65", Top1_Kulturgruppe = "#74c476", Aggregiert = "#006d2c"),
+                    breaks = c("Referenz", "Top1_Kulturgruppe", "Aggregiert"),
+                    labels = c("Referenzmodell", "Top-1-Kulturgruppe", "Aggregiert")) +
+  labs(title = "Trefferquoten für breite Nutzungsgruppen", x = NULL, y = "Trefferquote [%]") +
+  theme_minimal()
+
+plot_genauigkeit_gruppen
+```
+
+## 6. Kalibrierung
+
+Der Expected Calibration Error (ECE) ist die mittlere absolute Abweichung zwischen vorhergesagter Modellwahrscheinlichkeit und beobachteter Trefferquote. Die Klassen werden nach Anzahl Prognosen gewichtet. Das Ergebnis wird in Prozentpunkten ausgewiesen.
+
+```{r}
+kalibrierung <- validierung |>
+  filter(Prognose_moeglich) |>
+  mutate(
+    Klasse = cut(
+      Wahrscheinlichkeit_1 * 100,
+      breaks = seq(0, 100, 10),
+      include.lowest = TRUE)) |>
+  group_by(Klasse) |>
+  summarise(
+    Anzahl = n(),
+
+    # Durchschnittliche prognostizierte Wahrscheinlichkeit
+    Modellwahrscheinlichkeit = mean(
+      Wahrscheinlichkeit_1) * 100,
+
+    # Tatsächliche Trefferquote
+    Trefferquote = mean(Treffer_Top1) * 100,
+
+    # Differenz in Prozentpunkten
+    Differenz = Trefferquote - Modellwahrscheinlichkeit,
+
+    .groups = "drop")
+
+print(kalibrierung, width = Inf)
+
+plot_kalibrierung <- ggplot(
+  kalibrierung,
+  aes(
+    x = Modellwahrscheinlichkeit,
+    y = Trefferquote)) +
+  # Referenzlinie einer perfekten Kalibrierung
+  geom_abline(
+    intercept = 0,
+    slope = 1,
+    linetype = "dashed",
+    color = "grey50") +
+  geom_line(
+    color = "#238b45",
+    linewidth = 0.8) +
+  geom_point(
+    aes(size = Anzahl),
+    color = "#238b45") +
+  scale_x_continuous(
+    breaks = seq(0, 100, 10),
+    limits = c(0, 100)) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 10),
+    limits = c(0, 100)) +
+  coord_equal() +
+  labs(
+    title = "Kalibrierung des Markov-Modells",
+    subtitle = paste("Modellvalidierung Zürich", validierungsjahr),
+    x = "Modellwahrscheinlichkeit [%]",
+    y = "Tatsächliche Trefferquote [%]",
+    size = "Anzahl Punkte") +
+  theme_minimal()
+
+print(plot_kalibrierung)
+
+# Expected Calibration Error berechnen
+ECE <- kalibrierung |>
+  summarise(
+    ECE = if (n() > 0L) weighted.mean(abs(Differenz), w = Anzahl) else NA_real_)
+
+print(ECE)
+```
+
+## 7. Ergebnisse speichern
+
+Die Trainingsmatrix wird für die Nachvollziehbarkeit gemeinsam mit den Validierungsresultaten abgelegt.
+
+```{r}
+dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
+
+# Allgemeine Prognosegenauigkeit
+write.csv2(
+  genauigkeit,
+  file.path(pfad_ausgabe, "Prognosegenauigkeit.csv"),
+  row.names = FALSE)
+
+# Prognosegenauigkeit pro Kulturgruppe
+write.csv2(
+  genauigkeit_kultur,
+  file.path(pfad_ausgabe, "Genauigkeit_Kulturgruppen.csv"),
+  row.names = FALSE)
+
+# Genauigkeit bei Kulturgruppenwechseln
+write.csv2(
+  genauigkeit_wechsel,
+  file.path(pfad_ausgabe, "Genauigkeit_Kulturgruppenwechsel.csv"),
+  row.names = FALSE)
+
+# Genauigkeit der Nutzungsgruppen
+write.csv2(
+  genauigkeit_gruppen,
+  file.path(pfad_ausgabe, "Genauigkeit_Nutzungsgruppen.csv"),
+  row.names = FALSE)
+
+# Genauigkeit pro Nutzungsgruppe
+write.csv2(
+  genauigkeit_pro_gruppe,
+  file.path(pfad_ausgabe, "Genauigkeit_pro_Nutzungsgruppe.csv"),
+  row.names = FALSE)
+
+# Relative Konfusionsmatrix
+write.csv2(
+  konfusionsmatrix_rel,
+  file.path(pfad_ausgabe, "Konfusionsmatrix.csv"),
+  row.names = FALSE)
+
+# Kalibrierung
+write.csv2(
+  kalibrierung,
+  file.path(pfad_ausgabe, "Kalibrierung.csv"),
+  row.names = FALSE)
+
+# Expected Calibration Error
+write.csv2(
+  ECE,
+  file.path(pfad_ausgabe, "ECE.csv"),
+  row.names = FALSE)
+
+# Validierung auf Ebene der Kulturgruppen
+saveRDS(
+  validierung,
+  file.path(pfad_ausgabe, "Validierung_Kulturgruppen.rds"))
+
+# Validierung auf Ebene der Nutzungsgruppen
+saveRDS(
+  validierung_gruppen,
+  file.path(pfad_ausgabe, "Validierung_Nutzungsgruppen.rds"))
+
+# Verwendete Trainingsmatrix speichern
+saveRDS(
+  matrix_training_rueckwaerts,
+  file.path(pfad_ausgabe, "Trainingsmatrix_Zuerich.rds"))
+
+# Ausgabeordner für die Visualisierungen
+dir.create(pfad_visualisierung,recursive = TRUE,showWarnings = FALSE)
+
+# Allgemeine Prognosegenauigkeit
+ggsave(
+  file.path(pfad_visualisierung, "Prognosegenauigkeit.png"),
+  plot = plot_genauigkeit,
+  width = 20, height = 15,
+  units = "cm", dpi = 300, bg = "white")
+
+# Genauigkeit pro Kulturgruppe
+ggsave(
+  file.path(pfad_visualisierung, "Genauigkeit_Kulturgruppen.png"),
+  plot = plot_genauigkeit_kultur,
+  width = 30, height = 22,
+  units = "cm", dpi = 300, bg = "white")
+
+# Genauigkeit bei Kulturgruppenwechseln
+ggsave(
+  file.path(pfad_visualisierung, "Genauigkeit_Kulturgruppenwechsel.png"),
+  plot = plot_genauigkeit_wechsel,
+  width = 22, height = 16,
+  units = "cm", dpi = 300, bg = "white")
+
+# Konfusionsmatrix
+ggsave(
+  file.path(pfad_visualisierung, "Konfusionsmatrix.png"),
+  plot = plot_konfusionsmatrix,
+  width = 25, height = 22,
+  units = "cm", dpi = 300, bg = "white")
+
+# Genauigkeit nach Nutzungsgruppen
+ggsave(
+  file.path(pfad_visualisierung, "Genauigkeit_Nutzungsgruppen.png"),
+  plot = plot_genauigkeit_gruppen,
+  width = 22, height = 16,
+  units = "cm", dpi = 300, bg = "white")
+
+# Kalibrierungsdiagramm
+ggsave(
+  file.path(pfad_visualisierung, "Kalibrierung.png"),
+  plot = plot_kalibrierung,
+  width = 20, height = 18,
+  units = "cm", dpi = 300, bg = "white")
+```

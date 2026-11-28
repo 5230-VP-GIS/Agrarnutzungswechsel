@@ -1,0 +1,178 @@
+---
+title: "Markov-Modell für Kulturgruppen"
+lang: de
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: false
+    embed-resources: true
+execute:
+  warning: true
+  message: false
+---
+
+Das Markov-Modell erster Ordnung schätzt die Kulturgruppe des Vorjahrs aus der Gruppe des Folgejahrs. Für die Rekonstruktion 2016 wird angenommen, dass die in Zürich zwischen 2017 und 2025 beobachteten Übergänge auch für 2016–2017 repräsentativ sind.
+
+**Eingabe:** Übergangsmatrizen aus Dokument 05. **Ausgabe:** `Analyse/06_Markov_Funktionen.R` für Validierung, Rekonstruktion und Arealstatistikvergleich.
+
+Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
+
+------------------------------------------------------------------------
+
+## 0. Setup
+
+Die Funktionen geben die Ergebnisse als Tabellen aus.
+
+```{r}
+library(dplyr)
+library(tidyr)
+
+pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
+pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
+```
+
+## 1. Ausgangsdaten
+
+Die Spalten der Rückwärtsmatrix geben die bekannten Kulturgruppen im Folgejahr an.
+
+```{r}
+matrix_absolut <- readRDS(file.path(pfad_matrizen, "Matrix_absolut.rds"))
+matrix_vorwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_vorwaerts.rds"))
+matrix_rueckwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_rueckwaerts.rds"))
+stopifnot(
+  identical(dimnames(matrix_absolut), dimnames(matrix_vorwaerts)),
+  identical(dimnames(matrix_absolut), dimnames(matrix_rueckwaerts)),
+  is.character(rownames(matrix_rueckwaerts)),
+  any(!grepl("^[0-9]+$", rownames(matrix_rueckwaerts)))
+)
+dim(matrix_rueckwaerts)
+```
+
+## 2. Rückwärtsverteilung und Rangfolge
+
+Für die bekannte Kulturgruppe wird die vollständige Verteilung ausgelesen. Bei gleich hohen Wahrscheinlichkeiten entscheidet die Reihenfolge der Gruppen in der Matrix. Die Rangliste enthält nur Gruppen mit positiver Wahrscheinlichkeit.
+
+```{r}
+markov_rueckwaerts <- function(kulturgruppe, matrix) {
+  if (length(kulturgruppe) != 1L || is.na(kulturgruppe) ||
+      !kulturgruppe %in% colnames(matrix)) {
+    return(NULL)
+  }
+
+  p <- as.numeric(matrix[, kulturgruppe])
+  if (anyNA(p)) return(NULL)
+
+  data.frame(Kulturgruppe = rownames(matrix), Wahrscheinlichkeit = p) |>
+    arrange(desc(Wahrscheinlichkeit))
+}
+
+markov_prognose <- function(kulturgruppe, matrix, top_n = 3L) {
+  ergebnis <- markov_rueckwaerts(kulturgruppe, matrix)
+  if (is.null(ergebnis)) {
+    return(data.frame(
+      Rang = NA_integer_, Prognose_Kulturgruppe = NA_character_,
+      Wahrscheinlichkeit = NA_real_, Prozent = NA_real_
+    ))
+  }
+
+  ergebnis |>
+    filter(Wahrscheinlichkeit > 0) |>
+    slice_head(n = top_n) |>
+    transmute(
+      Rang = row_number(),
+      Prognose_Kulturgruppe = Kulturgruppe,
+      Wahrscheinlichkeit,
+      Prozent = round(100 * Wahrscheinlichkeit, 2)
+    )
+}
+
+markov_prognosen_wide <- function(prognosen, top_n = 3L) {
+  prognosen |>
+    filter(!is.na(Rang)) |>
+    mutate(Rang = factor(Rang, levels = seq_len(top_n))) |>
+    pivot_wider(
+      id_cols = Kulturgruppe_Folgejahr,
+      names_from = Rang,
+      names_expand = TRUE,
+      values_from = c(Prognose_Kulturgruppe, Wahrscheinlichkeit)
+    )
+}
+```
+
+## 3. Prognoseunsicherheit
+
+Berechnet werden die grösste Einzelwahrscheinlichkeit, die Summe der drei grössten Wahrscheinlichkeiten, der Abstand zwischen den ersten zwei und die Entropie. Die Entropie wird mit der Anzahl möglicher Gruppen in der Matrix auf 0 bis 1 normiert.
+
+```{r}
+markov_unsicherheit <- function(kulturgruppe, matrix) {
+  ergebnis <- markov_rueckwaerts(kulturgruppe, matrix)
+  if (is.null(ergebnis)) {
+    return(data.frame(Top1 = NA_real_, Top3 = NA_real_, Abstand = NA_real_, Entropie = NA_real_))
+  }
+
+  p <- ergebnis$Wahrscheinlichkeit
+  p_positiv <- p[p > 0]
+  entropie <- -sum(p_positiv * log(p_positiv))
+  entropie_norm <- if (length(p) > 1L) entropie / log(length(p)) else 0
+
+  data.frame(
+    Top1 = p[1],
+    Top3 = sum(head(p, 3L)),
+    Abstand = p[1] - if (length(p) >= 2L) p[2] else 0,
+    Entropie = max(0, min(1, entropie_norm))
+  )
+}
+```
+
+## 4. Breite Nutzungsgruppen
+
+Für die zusätzlichen Auswertungen in 07 und 08 werden die Wahrscheinlichkeiten der Ackerkulturen zu «Ackerland» summiert. Kunstwiese und Dauergrünland bleiben eigenständige Gruppen.
+
+```{r}
+zu_nutzungsgruppe <- function(kulturgruppe) {
+  case_when(
+    kulturgruppe %in% c("Kunstwiese", "Dauergrünland") ~ kulturgruppe,
+    !is.na(kulturgruppe) ~ "Ackerland"
+  )
+}
+
+markov_nutzungsgruppen <- function(kulturgruppen, matrix) {
+  bind_rows(lapply(kulturgruppen, function(gruppe) {
+    verteilung <- markov_rueckwaerts(gruppe, matrix)
+    if (is.null(verteilung)) return(NULL)
+
+    verteilung |>
+      group_by(Nutzungsgruppe = zu_nutzungsgruppe(Kulturgruppe)) |>
+      summarise(Wahrscheinlichkeit = sum(Wahrscheinlichkeit), .groups = "drop") |>
+      filter(Wahrscheinlichkeit > 0) |>
+      mutate(Kulturgruppe_Folgejahr = gruppe)
+  }), data.frame(
+    Nutzungsgruppe = character(), Wahrscheinlichkeit = numeric(),
+    Kulturgruppe_Folgejahr = character()
+  ))
+}
+```
+
+## 5. Beispiel und Funktionsdatei
+
+Die Beispielgruppe ist «Kunstwiese», sofern dafür eine Rückwärtsverteilung vorliegt. Andernfalls wird eine verfügbare Gruppe verwendet.
+
+```{r}
+berechenbar <- colnames(matrix_rueckwaerts)[colSums(is.na(matrix_rueckwaerts)) == 0]
+stopifnot(length(berechenbar) > 0)
+beispiel <- if ("Kunstwiese" %in% berechenbar) "Kunstwiese" else berechenbar[1]
+
+verteilung <- markov_rueckwaerts(beispiel, matrix_rueckwaerts)
+stopifnot(abs(sum(verteilung$Wahrscheinlichkeit) - 1) < 1e-10)
+markov_prognose(beispiel, matrix_rueckwaerts)
+markov_unsicherheit(beispiel, matrix_rueckwaerts)
+
+dir.create(dirname(pfad_modell), recursive = TRUE, showWarnings = FALSE)
+dump(
+  c("markov_rueckwaerts", "markov_prognose", "markov_prognosen_wide",
+    "markov_unsicherheit", "zu_nutzungsgruppe", "markov_nutzungsgruppen"),
+  file = pfad_modell
+)
+```
