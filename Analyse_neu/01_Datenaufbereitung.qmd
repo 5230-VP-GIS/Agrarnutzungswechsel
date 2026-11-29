@@ -11,6 +11,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Dieses Dokument umfasst alle Schritte der Datenaufbereitung:
@@ -23,7 +26,7 @@ Dieses Dokument umfasst alle Schritte der Datenaufbereitung:
 
 Schritt 1 und 2 sind voneinander unabhängig. Schritt 3 baut auf beiden auf.
 
-Die Code-Zellen sind der Reihe nach auszuführen, wie in einem Notebook. Alle Pfade sind relativ zum Ordner dieses Dokuments (Quarto führt den Code dort aus).
+Die Code-Zellen sind der Reihe nach auszuführen, wie in einem Notebook. Alle Pfade sind relativ zum übergeordneten Ordner dieses Dokuments (`root.dir: ".."` im YAML-Kopf).
 
 ------------------------------------------------------------------------
 
@@ -55,7 +58,7 @@ pfad_quelle_zh    <- file.path("data", "Landwirtschaftliche_Kulturflachen_-Archi
 pfad_v2           <- file.path("data", "lwb_nutzungsflaechen_v2_0_2056.gpkg")
 pfad_v3           <- file.path("data", "lwb_nutzungsflaechen_v3_0_2056.gpkg")
 layer_lwb         <- "nutzungsflaechen"
-pfad_klassen      <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen      <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_flaechen_zh  <- file.path("data", "Nutzungsflaechen_ZH_2056.gpkg")            # Ausgabe Schritt 2
 pfad_flaechen_nws <- file.path("data", "Nutzungsflaechen_NWS_2056.gpkg")           # Ausgabe Schritt 2
 
@@ -86,6 +89,8 @@ Die Arealstatistik-Zeitreihe und die aktuelle Arealstatistik werden zu einem Dat
 - `Arealstatistik_gesamt_2056.gpkg` (Layer `arealstatistik_gesamt`): eine Zeile pro Punkt (`RELI`) mit allen Spalten der Zeitreihe plus dem aktuellen Stand als `FJakt`, `ASakt_{n}`, `LCakt_{n}`, `LUakt_{n}` und `ERHEBUNG_akt` (25 oder 18 = aus welcher Erhebung der aktuelle Stand stammt).
 
 Der Abschnitt prüft, dass beide Datensätze dieselben Punkte enthalten, dass die gemeinsamen Spalten übereinstimmen und dass der aktuelle Stand tatsächlich der Erhebung 2020/25 bzw. 2013/18 entspricht. Weicht etwas ab, bricht er mit einer Fehlermeldung ab.
+
+**Hinweis:** Der aktuelle Stand lässt sich vollständig aus der Zeitreihe rekonstruieren (Erhebung 2020/25, wo vorhanden, sonst 2013/18). Die Zusammenführung ist deshalb eine Vorsichtsmassnahme: Sie stellt sicher, dass die beiden publizierten Datensätze übereinstimmen, und stellt den aktuellen Stand in einheitlichen Spalten (`FJakt`, `ASakt_{n}`, `LCakt_{n}`, `LUakt_{n}`) bereit.
 
 ### 1.1 Daten einlesen
 
@@ -218,8 +223,9 @@ Die landwirtschaftlichen Nutzungsflächen werden für zwei Gebiete aufbereitet u
 **Hinweise**
 
 - Überlagernde Elemente liegen auf einer Hauptnutzung. Beim Summieren von Flächen sind sie auszuschliessen.
-- Zürich: Die Flächen werden räumlich nicht gefiltert. So zählen in Schritt 3 auch Flächen, die über die Kantonsgrenze hinausragen.
-- NWS: Eine Fläche wird behalten, wenn ihr innerer Punkt im Gebiet BL/BS/SO liegt. Die Daten sind nach dem Kanton des Betriebs organisiert, deshalb kommen im Gebiet auch Flächen von Betrieben aus AG, BE, JU und LU vor.
+- Die Nutzungsflächen werden vom Kanton des Betriebs verwaltet, nicht vom Kanton, in dem die Fläche liegt. Besonders in Grenzregionen können deshalb Flächen fehlen, die von Betrieben aus Nachbarkantonen bewirtschaftet werden.
+  - Zürich: Die Lücke lässt sich nicht schliessen, da nur der Kanton Zürich eine Zeitreihe publiziert. Die Flächen werden hier räumlich nicht gefiltert; die Eingrenzung auf den Kanton erfolgt in Schritt 3 über die Arealstatistik-Punkte.
+  - NWS: Die Lücke wird geschlossen, indem neben BL/BS/SO auch die Daten der Nachbarkantone AG, BE, JU und LU geladen und anschliessend auf das Gebiet BL/BS/SO eingegrenzt werden. Eine Fläche wird behalten, wenn ihr innerer Punkt im Gebiet liegt.
 - NWS: Die Flächen von Jura-Betrieben haben das Bezugsjahr 2026. Sie werden zusammen mit allen übrigen Flächen als Stand 2025 geführt.
 
 ### 2.1 Zuordnungstabelle
