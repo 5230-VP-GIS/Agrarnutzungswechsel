@@ -11,6 +11,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Dieses Dokument vergleicht die Rekonstruktion 2016 und die beobachteten Nutzungsflächen 2017 mit der Arealstatistik im Kanton Zürich. Die Erhebung 2013/18 wird je Punkt nach dem tatsächlichen Flugjahr `FJ18` gefiltert. Die Referenzklasse steht in `AS18_17`.
@@ -39,7 +42,7 @@ library(ggplot2)
 
 pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
 pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
 pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
