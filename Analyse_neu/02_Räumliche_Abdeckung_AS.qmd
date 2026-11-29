@@ -11,6 +11,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Dieses Dokument vergleicht die landwirtschaftlich genutzte Fläche (ohne Wald) im Untersuchungsgebiet **Basel-Landschaft, Basel-Stadt und Solothurn** nach zwei Quellen:

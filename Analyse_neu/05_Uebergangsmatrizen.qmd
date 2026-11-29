@@ -11,6 +11,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Dieses Dokument zählt die Wechsel zwischen Kulturgruppen an Arealstatistik-Punkten im Kanton Zürich von 2017 bis 2025. Die Vorwärtsmatrix zeigt, welche Gruppe auf eine gegebene Gruppe folgt. Die Rückwärtsmatrix zeigt, welche Gruppe einer gegebenen Gruppe vorausging.
@@ -35,7 +38,7 @@ library(ggplot2)
 
 pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
 pfad_visualisierung <- "Visualisierungen"
 jahre <- 2017:2025

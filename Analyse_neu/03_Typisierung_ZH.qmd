@@ -10,6 +10,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Dieses Dokument beantwortet zwei Fragen:
@@ -33,7 +36,7 @@ library(cluster)  # PAM-Clustering, Silhouette
 library(survival) # Kaplan-Meier
 
 pfad_punkte  <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
-pfad_klassen <- file.path("data", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_ausgabe <- file.path("data", "Typisierung_Fruchtfolge_ZH.gpkg")
 
 # Parameter

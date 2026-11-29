@@ -11,6 +11,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Die Kulturgruppe von 2021 wird aus der beobachteten Kulturgruppe von 2022 geschätzt. Das Markov-Modell wird mit dem Referenzmodell verglichen, das dieselbe Gruppe wie im Folgejahr vorhersagt.

@@ -11,6 +11,9 @@ format:
 execute:
   warning: true
   message: false
+knitr:
+  opts_knit:
+    root.dir: ".."
 ---
 
 Das Markov-Modell erster Ordnung schätzt die Kulturgruppe des Vorjahrs aus der Gruppe des Folgejahrs. Für die Rekonstruktion 2016 wird angenommen, dass die in Zürich zwischen 2017 und 2025 beobachteten Übergänge auch für 2016–2017 repräsentativ sind.
