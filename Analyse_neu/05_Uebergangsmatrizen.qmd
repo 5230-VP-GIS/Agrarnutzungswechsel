@@ -36,10 +36,10 @@ library(dplyr)
 library(tidyr)
 library(ggplot2)
 
-pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+pfad_punkte <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
-pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
+pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
 pfad_visualisierung <- "Visualisierungen"
 jahre <- 2017:2025
 ```
@@ -192,13 +192,13 @@ matrizen <- list(
   Matrix_rueckwaerts = matrix_rueckwaerts
 )
 for (name in names(matrizen)) {
-  saveRDS(matrizen[[name]], file.path(pfad_matrizen, paste0(name, ".rds")))
-  write.csv2(matrizen[[name]], file.path(pfad_matrizen, paste0(name, ".csv")))
+  saveRDS(matrizen[[name]], here::here(pfad_matrizen, paste0(name, ".rds")))
+  write.csv2(matrizen[[name]], here::here(pfad_matrizen, paste0(name, ".csv")))
 }
-saveRDS(uebergaenge, file.path(pfad_matrizen, "Kulturuebergaenge.rds"))
+saveRDS(uebergaenge, here::here(pfad_matrizen, "Kulturuebergaenge.rds"))
 
-ggsave(file.path(pfad_visualisierung, "Matrix_vorwaerts.png"), plot_vorwaerts,
+ggsave(here::here(pfad_visualisierung, "Matrix_vorwaerts.png"), plot_vorwaerts,
        width = 28, height = 21, units = "cm", dpi = 300, bg = "white")
-ggsave(file.path(pfad_visualisierung, "Matrix_rueckwaerts.png"), plot_rueckwaerts,
+ggsave(here::here(pfad_visualisierung, "Matrix_rueckwaerts.png"), plot_rueckwaerts,
        width = 28, height = 21, units = "cm", dpi = 300, bg = "white")
 ```

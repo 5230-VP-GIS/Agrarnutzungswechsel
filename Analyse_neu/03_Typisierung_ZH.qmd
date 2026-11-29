@@ -35,9 +35,9 @@ library(TraMineR) # Sequenzanalyse
 library(cluster)  # PAM-Clustering, Silhouette
 library(survival) # Kaplan-Meier
 
-pfad_punkte  <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
-pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
-pfad_ausgabe <- file.path("data", "Typisierung_Fruchtfolge_ZH.gpkg")
+pfad_punkte  <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_ausgabe <- here::here("data", "Typisierung_Fruchtfolge_ZH.gpkg")
 
 # Parameter
 min_jahre_ff <- 5     # Mindestanzahl Jahre in einer Fruchtfolgefläche

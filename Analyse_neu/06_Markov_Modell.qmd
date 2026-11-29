@@ -32,8 +32,8 @@ Die Funktionen geben die Ergebnisse als Tabellen aus.
 library(dplyr)
 library(tidyr)
 
-pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
-pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
+pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
+pfad_modell <- here::here("Analyse", "06_Markov_Funktionen.R")
 ```
 
 ## 1. Ausgangsdaten
@@ -41,9 +41,9 @@ pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
 Die Spalten der Rückwärtsmatrix geben die bekannten Kulturgruppen im Folgejahr an.
 
 ```{r}
-matrix_absolut <- readRDS(file.path(pfad_matrizen, "Matrix_absolut.rds"))
-matrix_vorwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_vorwaerts.rds"))
-matrix_rueckwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_rueckwaerts.rds"))
+matrix_absolut <- readRDS(here::here(pfad_matrizen, "Matrix_absolut.rds"))
+matrix_vorwaerts <- readRDS(here::here(pfad_matrizen, "Matrix_vorwaerts.rds"))
+matrix_rueckwaerts <- readRDS(here::here(pfad_matrizen, "Matrix_rueckwaerts.rds"))
 stopifnot(
   identical(dimnames(matrix_absolut), dimnames(matrix_vorwaerts)),
   identical(dimnames(matrix_absolut), dimnames(matrix_rueckwaerts)),

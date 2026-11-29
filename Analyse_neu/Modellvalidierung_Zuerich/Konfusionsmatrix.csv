@@ -1,0 +1,145 @@
+"Kulturgruppe_Zieljahr";"Prognose_Kulturgruppe_1";"Anzahl";"Anteil"
+"Brache";"Brache";213;0,663551401869159
+"Brache";"Dauergrünland";5;0,0155763239875389
+"Brache";"Gemüse";3;0,00934579439252336
+"Brache";"Getreide";55;0,171339563862928
+"Brache";"Kartoffeln";0;0
+"Brache";"Körnerleguminosen";0;0
+"Brache";"Kunstwiese";17;0,0529595015576324
+"Brache";"Mais";28;0,0872274143302181
+"Brache";"Raps";0;0
+"Brache";"Rüben";0;0
+"Brache";"Sonnenblumen";0;0
+"Brache";"Übrige Ackerkulturen";0;0
+"Dauergrünland";"Brache";5;0,000149705080990449
+"Dauergrünland";"Dauergrünland";33089;0,990718284978592
+"Dauergrünland";"Gemüse";10;0,000299410161980898
+"Dauergrünland";"Getreide";164;0,00491032665648672
+"Dauergrünland";"Kartoffeln";0;0
+"Dauergrünland";"Körnerleguminosen";0;0
+"Dauergrünland";"Kunstwiese";52;0,00155693284230067
+"Dauergrünland";"Mais";77;0,00230545824725291
+"Dauergrünland";"Raps";0;0
+"Dauergrünland";"Rüben";2;5,98820323961795e-05
+"Dauergrünland";"Sonnenblumen";0;0
+"Dauergrünland";"Übrige Ackerkulturen";0;0
+"Gemüse";"Brache";3;0,00163220892274211
+"Gemüse";"Dauergrünland";11;0,00598476605005441
+"Gemüse";"Gemüse";996;0,541893362350381
+"Gemüse";"Getreide";285;0,155059847660501
+"Gemüse";"Kartoffeln";0;0
+"Gemüse";"Körnerleguminosen";0;0
+"Gemüse";"Kunstwiese";94;0,0511425462459195
+"Gemüse";"Mais";343;0,186615886833515
+"Gemüse";"Raps";0;0
+"Gemüse";"Rüben";106;0,0576713819368879
+"Gemüse";"Sonnenblumen";0;0
+"Gemüse";"Übrige Ackerkulturen";0;0
+"Getreide";"Brache";41;0,00349948787982246
+"Getreide";"Dauergrünland";38;0,00324342779105497
+"Getreide";"Gemüse";391;0,0333731649026972
+"Getreide";"Getreide";6393;0,545664049163537
+"Getreide";"Kartoffeln";0;0
+"Getreide";"Körnerleguminosen";0;0
+"Getreide";"Kunstwiese";2287;0,195203141003756
+"Getreide";"Mais";2337;0,19947080914988
+"Getreide";"Raps";0;0
+"Getreide";"Rüben";229;0,0195459201092523
+"Getreide";"Sonnenblumen";0;0
+"Getreide";"Übrige Ackerkulturen";0;0
+"Kartoffeln";"Brache";1;0,00114942528735632
+"Kartoffeln";"Dauergrünland";1;0,00114942528735632
+"Kartoffeln";"Gemüse";69;0,0793103448275862
+"Kartoffeln";"Getreide";265;0,304597701149425
+"Kartoffeln";"Kartoffeln";0;0
+"Kartoffeln";"Körnerleguminosen";0;0
+"Kartoffeln";"Kunstwiese";61;0,0701149425287356
+"Kartoffeln";"Mais";464;0,533333333333333
+"Kartoffeln";"Raps";0;0
+"Kartoffeln";"Rüben";9;0,0103448275862069
+"Kartoffeln";"Sonnenblumen";0;0
+"Kartoffeln";"Übrige Ackerkulturen";0;0
+"Körnerleguminosen";"Brache";2;0,00284900284900285
+"Körnerleguminosen";"Dauergrünland";2;0,00284900284900285
+"Körnerleguminosen";"Gemüse";9;0,0128205128205128
+"Körnerleguminosen";"Getreide";153;0,217948717948718
+"Körnerleguminosen";"Kartoffeln";0;0
+"Körnerleguminosen";"Körnerleguminosen";0;0
+"Körnerleguminosen";"Kunstwiese";66;0,094017094017094
+"Körnerleguminosen";"Mais";454;0,646723646723647
+"Körnerleguminosen";"Raps";0;0
+"Körnerleguminosen";"Rüben";16;0,0227920227920228
+"Körnerleguminosen";"Sonnenblumen";0;0
+"Körnerleguminosen";"Übrige Ackerkulturen";0;0
+"Kunstwiese";"Brache";13;0,00164598632565206
+"Kunstwiese";"Dauergrünland";123;0,0155735629273234
+"Kunstwiese";"Gemüse";124;0,0157001772600658
+"Kunstwiese";"Getreide";2162;0,273740187389212
+"Kunstwiese";"Kartoffeln";0;0
+"Kunstwiese";"Körnerleguminosen";0;0
+"Kunstwiese";"Kunstwiese";4911;0,621802988098253
+"Kunstwiese";"Mais";540;0,0683717396809319
+"Kunstwiese";"Raps";0;0
+"Kunstwiese";"Rüben";25;0,00316535831856166
+"Kunstwiese";"Sonnenblumen";0;0
+"Kunstwiese";"Übrige Ackerkulturen";0;0
+"Mais";"Brache";14;0,00213969127311631
+"Mais";"Dauergrünland";16;0,00244536145499007
+"Mais";"Gemüse";124;0,018951551276173
+"Mais";"Getreide";1522;0,23261500840593
+"Mais";"Kartoffeln";0;0
+"Mais";"Körnerleguminosen";0;0
+"Mais";"Kunstwiese";360;0,0550206327372765
+"Mais";"Mais";4356;0,665749656121045
+"Mais";"Raps";0;0
+"Mais";"Rüben";151;0,0230780987314687
+"Mais";"Sonnenblumen";0;0
+"Mais";"Übrige Ackerkulturen";0;0
+"Raps";"Brache";10;0,00458085203847916
+"Raps";"Dauergrünland";4;0,00183234081539166
+"Raps";"Gemüse";25;0,0114521300961979
+"Raps";"Getreide";590;0,27027027027027
+"Raps";"Kartoffeln";0;0
+"Raps";"Körnerleguminosen";0;0
+"Raps";"Kunstwiese";184;0,0842876775080165
+"Raps";"Mais";1335;0,611543747136967
+"Raps";"Raps";0;0
+"Raps";"Rüben";35;0,016032982134677
+"Raps";"Sonnenblumen";0;0
+"Raps";"Übrige Ackerkulturen";0;0
+"Rüben";"Brache";5;0,00208073241781107
+"Rüben";"Dauergrünland";1;0,000416146483562214
+"Rüben";"Gemüse";80;0,0332917186849771
+"Rüben";"Getreide";745;0,310029130253849
+"Rüben";"Kartoffeln";0;0
+"Rüben";"Körnerleguminosen";0;0
+"Rüben";"Kunstwiese";28;0,011652101539742
+"Rüben";"Mais";1232;0,512692467748648
+"Rüben";"Raps";0;0
+"Rüben";"Rüben";312;0,129837702871411
+"Rüben";"Sonnenblumen";0;0
+"Rüben";"Übrige Ackerkulturen";0;0
+"Sonnenblumen";"Brache";2;0,0036231884057971
+"Sonnenblumen";"Dauergrünland";3;0,00543478260869565
+"Sonnenblumen";"Gemüse";8;0,0144927536231884
+"Sonnenblumen";"Getreide";150;0,271739130434783
+"Sonnenblumen";"Kartoffeln";0;0
+"Sonnenblumen";"Körnerleguminosen";0;0
+"Sonnenblumen";"Kunstwiese";5;0,00905797101449275
+"Sonnenblumen";"Mais";380;0,688405797101449
+"Sonnenblumen";"Raps";0;0
+"Sonnenblumen";"Rüben";4;0,0072463768115942
+"Sonnenblumen";"Sonnenblumen";0;0
+"Sonnenblumen";"Übrige Ackerkulturen";0;0
+"Übrige Ackerkulturen";"Brache";0;0
+"Übrige Ackerkulturen";"Dauergrünland";3;0,0150753768844221
+"Übrige Ackerkulturen";"Gemüse";1;0,0050251256281407
+"Übrige Ackerkulturen";"Getreide";66;0,331658291457286
+"Übrige Ackerkulturen";"Kartoffeln";0;0
+"Übrige Ackerkulturen";"Körnerleguminosen";0;0
+"Übrige Ackerkulturen";"Kunstwiese";18;0,0904522613065327
+"Übrige Ackerkulturen";"Mais";107;0,537688442211055
+"Übrige Ackerkulturen";"Raps";0;0
+"Übrige Ackerkulturen";"Rüben";4;0,0201005025125628
+"Übrige Ackerkulturen";"Sonnenblumen";0;0
+"Übrige Ackerkulturen";"Übrige Ackerkulturen";0;0

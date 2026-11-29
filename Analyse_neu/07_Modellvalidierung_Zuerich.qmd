@@ -18,7 +18,7 @@ knitr:
 
 Die Kulturgruppe von 2021 wird aus der beobachteten Kulturgruppe von 2022 geschätzt. Das Markov-Modell wird mit dem Referenzmodell verglichen, das dieselbe Gruppe wie im Folgejahr vorhersagt.
 
-**Eingabe:** Jahresübergänge aus Dokument 05 und Funktionen aus Dokument 06. \
+**Eingabe:** Jahresübergänge aus Dokument 05 und Funktionen aus Dokument 06.\
 **Ausgabe:** Trefferquoten, Konfusionsmatrix, Kalibrierung und Trainingsmatrix in `Analyse/Modellvalidierung_Zuerich/`. Diagramme stehen in `Visualisierungen/Modellvalidierung_Zuerich/`.
 
 Die Validierung bezieht sich auf Zeiten und Flächen mit beobachteten Übergängen im Kanton Zürich. Für BL, BS und SO liegt in der Datenaufbereitung nur 2025 vor.
@@ -36,10 +36,10 @@ library(dplyr)
 library(tidyr)
 library(ggplot2)
 
-pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
-pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
-pfad_ausgabe <- file.path("Analyse", "Modellvalidierung_Zuerich")
-pfad_visualisierung <- file.path("Visualisierungen", "Modellvalidierung_Zuerich")
+pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
+pfad_modell <- here::here("Analyse", "06_Markov_Funktionen.R")
+pfad_ausgabe <- here::here("Analyse", "Modellvalidierung_Zuerich")
+pfad_visualisierung <- here::here("Visualisierungen", "Modellvalidierung_Zuerich")
 validierungsjahr <- 2021L
 ```
 
@@ -49,7 +49,7 @@ Das Training verwendet alle Jahrespaare ohne Beteiligung des Zieljahrs. Das Jahr
 
 ```{r}
 source(pfad_modell, encoding = "UTF-8", local = TRUE)
-uebergaenge <- readRDS(file.path(pfad_matrizen, "Kulturuebergaenge.rds"))
+uebergaenge <- readRDS(here::here(pfad_matrizen, "Kulturuebergaenge.rds"))
 stopifnot(all(c("Kulturgruppe_vorher", "Kulturgruppe_nachher") %in% names(uebergaenge)))
 
 trainingsdaten <- uebergaenge |>
@@ -549,107 +549,107 @@ dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
 # Allgemeine Prognosegenauigkeit
 write.csv2(
   genauigkeit,
-  file.path(pfad_ausgabe, "Prognosegenauigkeit.csv"),
+  here::here(pfad_ausgabe, "Prognosegenauigkeit.csv"),
   row.names = FALSE)
 
 # Prognosegenauigkeit pro Kulturgruppe
 write.csv2(
   genauigkeit_kultur,
-  file.path(pfad_ausgabe, "Genauigkeit_Kulturgruppen.csv"),
+  here::here(pfad_ausgabe, "Genauigkeit_Kulturgruppen.csv"),
   row.names = FALSE)
 
 # Genauigkeit bei Kulturgruppenwechseln
 write.csv2(
   genauigkeit_wechsel,
-  file.path(pfad_ausgabe, "Genauigkeit_Kulturgruppenwechsel.csv"),
+  here::here(pfad_ausgabe, "Genauigkeit_Kulturgruppenwechsel.csv"),
   row.names = FALSE)
 
 # Genauigkeit der Nutzungsgruppen
 write.csv2(
   genauigkeit_gruppen,
-  file.path(pfad_ausgabe, "Genauigkeit_Nutzungsgruppen.csv"),
+  here::here(pfad_ausgabe, "Genauigkeit_Nutzungsgruppen.csv"),
   row.names = FALSE)
 
 # Genauigkeit pro Nutzungsgruppe
 write.csv2(
   genauigkeit_pro_gruppe,
-  file.path(pfad_ausgabe, "Genauigkeit_pro_Nutzungsgruppe.csv"),
+  here::here(pfad_ausgabe, "Genauigkeit_pro_Nutzungsgruppe.csv"),
   row.names = FALSE)
 
 # Relative Konfusionsmatrix
 write.csv2(
   konfusionsmatrix_rel,
-  file.path(pfad_ausgabe, "Konfusionsmatrix.csv"),
+  here::here(pfad_ausgabe, "Konfusionsmatrix.csv"),
   row.names = FALSE)
 
 # Kalibrierung
 write.csv2(
   kalibrierung,
-  file.path(pfad_ausgabe, "Kalibrierung.csv"),
+  here::here(pfad_ausgabe, "Kalibrierung.csv"),
   row.names = FALSE)
 
 # Expected Calibration Error
 write.csv2(
   ECE,
-  file.path(pfad_ausgabe, "ECE.csv"),
+  here::here(pfad_ausgabe, "ECE.csv"),
   row.names = FALSE)
 
 # Validierung auf Ebene der Kulturgruppen
 saveRDS(
   validierung,
-  file.path(pfad_ausgabe, "Validierung_Kulturgruppen.rds"))
+  here::here(pfad_ausgabe, "Validierung_Kulturgruppen.rds"))
 
 # Validierung auf Ebene der Nutzungsgruppen
 saveRDS(
   validierung_gruppen,
-  file.path(pfad_ausgabe, "Validierung_Nutzungsgruppen.rds"))
+  here::here(pfad_ausgabe, "Validierung_Nutzungsgruppen.rds"))
 
 # Verwendete Trainingsmatrix speichern
 saveRDS(
   matrix_training_rueckwaerts,
-  file.path(pfad_ausgabe, "Trainingsmatrix_Zuerich.rds"))
+  here::here(pfad_ausgabe, "Trainingsmatrix_Zuerich.rds"))
 
 # Ausgabeordner für die Visualisierungen
 dir.create(pfad_visualisierung,recursive = TRUE,showWarnings = FALSE)
 
 # Allgemeine Prognosegenauigkeit
 ggsave(
-  file.path(pfad_visualisierung, "Prognosegenauigkeit.png"),
+  here::here(pfad_visualisierung, "Prognosegenauigkeit.png"),
   plot = plot_genauigkeit,
   width = 20, height = 15,
   units = "cm", dpi = 300, bg = "white")
 
 # Genauigkeit pro Kulturgruppe
 ggsave(
-  file.path(pfad_visualisierung, "Genauigkeit_Kulturgruppen.png"),
+  here::here(pfad_visualisierung, "Genauigkeit_Kulturgruppen.png"),
   plot = plot_genauigkeit_kultur,
   width = 30, height = 22,
   units = "cm", dpi = 300, bg = "white")
 
 # Genauigkeit bei Kulturgruppenwechseln
 ggsave(
-  file.path(pfad_visualisierung, "Genauigkeit_Kulturgruppenwechsel.png"),
+  here::here(pfad_visualisierung, "Genauigkeit_Kulturgruppenwechsel.png"),
   plot = plot_genauigkeit_wechsel,
   width = 22, height = 16,
   units = "cm", dpi = 300, bg = "white")
 
 # Konfusionsmatrix
 ggsave(
-  file.path(pfad_visualisierung, "Konfusionsmatrix.png"),
+  here::here(pfad_visualisierung, "Konfusionsmatrix.png"),
   plot = plot_konfusionsmatrix,
   width = 25, height = 22,
   units = "cm", dpi = 300, bg = "white")
 
 # Genauigkeit nach Nutzungsgruppen
 ggsave(
-  file.path(pfad_visualisierung, "Genauigkeit_Nutzungsgruppen.png"),
+  here::here(pfad_visualisierung, "Genauigkeit_Nutzungsgruppen.png"),
   plot = plot_genauigkeit_gruppen,
   width = 22, height = 16,
   units = "cm", dpi = 300, bg = "white")
 
 # Kalibrierungsdiagramm
 ggsave(
-  file.path(pfad_visualisierung, "Kalibrierung.png"),
+  here::here(pfad_visualisierung, "Kalibrierung.png"),
   plot = plot_kalibrierung,
   width = 20, height = 18,
   units = "cm", dpi = 300, bg = "white")

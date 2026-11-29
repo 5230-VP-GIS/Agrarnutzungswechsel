@@ -32,7 +32,7 @@ Die drei Kantone werden als ein Gebiet ausgewertet und nicht separat ausgewiesen
 **Abgrenzung «Agrarfläche ohne Wald»**
 
 | Quelle | Abgrenzung |
-|--------------------|----------------------------------------------------|
+|---------------------|---------------------------------------------------|
 | Arealstatistik | Hauptbereich `AS_4 = 2` (Landwirtschaftsflächen), also `AS_17 = 6–9` (Obst-, Reb- und Gartenbau, Ackerland, Naturwiesen/Heimweiden, Alpwirtschaft). Wald und Gehölze (`AS_4 = 3`) sind ausgeschlossen. |
 | Nutzungsflächen | Nur Hauptnutzungen (`ist_ueberlagernd = FALSE`); überlagernde Elemente wie Hochstamm-Feldobstbäume würden doppelt gezählt. Wald (`blw_nr 901`) wird ausgeschlossen. Als Agrarfläche zählt **LN + Sömmerung**. |
 | Punkte auf Agrarflächen | Arealstatistik-Punkte (alle Hauptbereiche), die in einer Agrarfläche der Nutzungsflächen liegen, je Punkt 1 ha, aufgeschlüsselt nach Hauptbereich `AS_4`. |
@@ -64,11 +64,11 @@ library(sf)
 
 sf_use_s2(FALSE) # Koordinaten in LV95, planare Geometrie
 
-pfad_areal   <- file.path("data", "Arealstatistik_gesamt_2056.gpkg")   # Datenaufbereitung Schritt 1
-pfad_nutzung <- file.path("data", "Nutzungsflaechen_NWS_2056.gpkg")    # Datenaufbereitung Schritt 2
+pfad_areal   <- here::here("data", "Arealstatistik_gesamt_2056.gpkg")   # Datenaufbereitung Schritt 1
+pfad_nutzung <- here::here("data", "Nutzungsflaechen_NWS_2056.gpkg")    # Datenaufbereitung Schritt 2
 layer_nutzung <- "2025"
-pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
-pfad_ausgabe <- file.path("Analyse", "Agrarflaeche_Kantone")
+pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_ausgabe <- here::here("Analyse", "Agrarflaeche_Kantone")
 
 kantone      <- c("Basel-Landschaft" = 13, "Basel-Stadt" = 12, "Solothurn" = 11)
 jahr_areal   <- 2024
@@ -305,13 +305,13 @@ knitr::kable(
 ## 6. Speichern
 
 ```{r}
-write.csv2(ergebnis, file.path(pfad_ausgabe, "Agrarflaeche_BL_BS_SO.csv"),
+write.csv2(ergebnis, here::here(pfad_ausgabe, "Agrarflaeche_BL_BS_SO.csv"),
   row.names = FALSE, fileEncoding = "UTF-8"
 )
-write.csv2(nutzung_ha, file.path(pfad_ausgabe, "Nutzungsflaechen_Kategorien_BL_BS_SO.csv"),
+write.csv2(nutzung_ha, here::here(pfad_ausgabe, "Nutzungsflaechen_Kategorien_BL_BS_SO.csv"),
   row.names = FALSE, fileEncoding = "UTF-8"
 )
-write.csv2(signifikanz, file.path(pfad_ausgabe, "Signifikanztest_BL_BS_SO.csv"),
+write.csv2(signifikanz, here::here(pfad_ausgabe, "Signifikanztest_BL_BS_SO.csv"),
   row.names = FALSE, fileEncoding = "UTF-8"
 )
 cat("Gespeichert:", pfad_ausgabe, "\n")

@@ -19,7 +19,7 @@ knitr:
 Dieses Dokument umfasst alle Schritte der Datenaufbereitung:
 
 | Schritt | Inhalt | Ergebnis |
-|------------------|------------------|-----------------------------------|
+|------------------------|------------------------|------------------------|
 | 1 | Arealstatistik aufbereiten | `data/Arealstatistik_gesamt_2056.gpkg` |
 | 2 | Nutzungsflächen aufbereiten und klassieren (Zürich und NWS) | `data/Nutzungsflaechen_ZH_2056.gpkg`, `data/Nutzungsflaechen_NWS_2056.gpkg` |
 | 3 | Arealstatistik mit Nutzungsflächen anreichern (Zürich und NWS) | `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg`, `data/Arealstatistik_Nutzungsflaechen_NWS.gpkg` |
@@ -48,27 +48,27 @@ Alle Ein- und Ausgabedateien werden hier zentral definiert.
 
 ```{r}
 # Schritt 1: Arealstatistik
-pfad_zeitreihe    <- file.path("data", "Arealstatistik-zeitreihe_2056.gpkg")
-pfad_aktuell      <- file.path("data", "Arealstatistik_aktuell_2056.gpkg")
-pfad_areal        <- file.path("data", "Arealstatistik_gesamt_2056.gpkg")          # Ausgabe Schritt 1
+pfad_zeitreihe    <- here::here ("data", "Arealstatistik-zeitreihe_2056.gpkg")
+pfad_aktuell      <- here::here("data", "Arealstatistik_aktuell_2056.gpkg")
+pfad_areal        <- here::here("data", "Arealstatistik_gesamt_2056.gpkg")          # Ausgabe Schritt 1
 layer_areal       <- "arealstatistik_gesamt"
 
 # Schritt 2: Nutzungsflächen
-pfad_quelle_zh    <- file.path("data", "Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg")
-pfad_v2           <- file.path("data", "lwb_nutzungsflaechen_v2_0_2056.gpkg")
-pfad_v3           <- file.path("data", "lwb_nutzungsflaechen_v3_0_2056.gpkg")
+pfad_quelle_zh    <- here::here("data", "Landwirtschaftliche_Kulturflachen_-Archiv-_-OGD.gpkg")
+pfad_v2           <- here::here("data", "lwb_nutzungsflaechen_v2_0_2056.gpkg")
+pfad_v3           <- here::here("data", "lwb_nutzungsflaechen_v3_0_2056.gpkg")
 layer_lwb         <- "nutzungsflaechen"
-pfad_klassen      <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
-pfad_flaechen_zh  <- file.path("data", "Nutzungsflaechen_ZH_2056.gpkg")            # Ausgabe Schritt 2
-pfad_flaechen_nws <- file.path("data", "Nutzungsflaechen_NWS_2056.gpkg")           # Ausgabe Schritt 2
+pfad_klassen      <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_flaechen_zh  <- here::here("data", "Nutzungsflaechen_ZH_2056.gpkg")            # Ausgabe Schritt 2
+pfad_flaechen_nws <- here::here("data", "Nutzungsflaechen_NWS_2056.gpkg")           # Ausgabe Schritt 2
 
 # Schritt 3: Arealstatistik mit Nutzungsflächen
-pfad_areal_zh     <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")  # Ausgabe Schritt 3
-pfad_areal_nws    <- file.path("data", "Arealstatistik_Nutzungsflaechen_NWS.gpkg") # Ausgabe Schritt 3
+pfad_areal_zh     <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")  # Ausgabe Schritt 3
+pfad_areal_nws    <- here::here("data", "Arealstatistik_Nutzungsflaechen_NWS.gpkg") # Ausgabe Schritt 3
 layer_areal_nutzung <- "arealstatistik_nutzungsflaechen"
 
 # Gemeinsam
-pfad_grenzen      <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_grenzen      <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
 kantone_zh        <- c("Zürich" = 1)
 kantone_nws       <- c("Basel-Landschaft" = 13, "Basel-Stadt" = 12, "Solothurn" = 11)
 ```
@@ -208,7 +208,7 @@ Die landwirtschaftlichen Nutzungsflächen werden für zwei Gebiete aufbereitet u
 - Attribute:
 
 | Attribut | Inhalt |
-|---------------------------|---------------------------------------------|
+|------------------------------------|------------------------------------|
 | `gis_nr` | ID der Fläche (Text). Zürich: `gis_nr`, NWS: `t_id` |
 | `blw_nr` | Nutzungscode des BLW, vierstellig mit führender Null (z. B. `0513`) |
 | `blw_name` | Bezeichnung der Nutzung |

@@ -23,7 +23,7 @@ Dieses Dokument vergleicht die Rekonstruktion 2016 und die beobachteten Nutzungs
 | 2016 | Rekonstruierte Kulturgruppen | Aus den beobachteten AS17-Anteilen je Kulturgruppe in der Zeitreihe 2017–2025 |
 | 2017 | Beobachtete Nutzung an Punkten mit berücksichtigter Kulturgruppe 2017 | Direkte Zuordnung des beobachteten BLW-Codes über `BFS_NOAS04_17` |
 
-**Eingabe:** Zürcher Punkte, Zuordnungstabelle, Rückwärtsmatrix aus 05, Funktionen aus 06 und Rekonstruktion aus 08. Für die Karten wird swissBOUNDARIES3D verwendet. \
+**Eingabe:** Zürcher Punkte, Zuordnungstabelle, Rückwärtsmatrix aus 05, Funktionen aus 06 und Rekonstruktion aus 08. Für die Karten wird swissBOUNDARIES3D verwendet.\
 **Ausgabe:** `Analyse/Vergleich_Arealstatistik/` und `Visualisierungen/Vergleich_Arealstatistik/`.
 
 Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
@@ -40,15 +40,15 @@ library(dplyr)
 library(tidyr)
 library(ggplot2)
 
-pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+pfad_punkte <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
-pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
-pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
-pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
-pfad_rekonstruktion <- file.path("Analyse", "Rekonstruktion_2016", "Rekonstruktion_2016.rds")
-pfad_ausgabe <- file.path("Analyse", "Vergleich_Arealstatistik")
-pfad_visualisierung <- file.path("Visualisierungen", "Vergleich_Arealstatistik")
+pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
+pfad_modell <- here::here("Analyse", "08_Markov_Funktionen.R")
+pfad_rekonstruktion <- here::here("Analyse", "Rekonstruktion_2016", "Rekonstruktion_2016.rds")
+pfad_ausgabe <- here::here("Analyse", "Vergleich_Arealstatistik")
+pfad_visualisierung <- here::here("Visualisierungen", "Vergleich_Arealstatistik")
 jahre <- 2017:2025
 ```
 
@@ -57,7 +57,7 @@ jahre <- 2017:2025
 Aus der Zuordnungstabelle wird die Klassennummer am Anfang von `BFS_NOAS04_17` herausgelöst. Fehlende und ungültige AS17-Werte werden als `NA` geführt.
 
 ```{r}
-matrix_rueckwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_rueckwaerts.rds"))
+matrix_rueckwaerts <- readRDS(here::here(pfad_matrizen, "Matrix_rueckwaerts.rds"))
 source(pfad_modell, encoding = "UTF-8", local = TRUE)
 stopifnot(any(!grepl("^[0-9]+$", rownames(matrix_rueckwaerts))))
 
@@ -828,71 +828,71 @@ Die Vergleichspunkte behalten die Resultate beider AS17-Prognosemethoden. Die An
 dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
 
 # Vergleich 2016
-st_write(vergleich_2016, file.path(pfad_ausgabe, "Vergleich_2016.gpkg"), delete_dsn = TRUE, quiet = TRUE)
+st_write(vergleich_2016, here::here(pfad_ausgabe, "Vergleich_2016.gpkg"), delete_dsn = TRUE, quiet = TRUE)
 
 # Vergleich 2017
-st_write(vergleich_2017, file.path(pfad_ausgabe, "Vergleich_2017.gpkg"), delete_dsn = TRUE, quiet = TRUE)
+st_write(vergleich_2017, here::here(pfad_ausgabe, "Vergleich_2017.gpkg"), delete_dsn = TRUE, quiet = TRUE)
 
 # Zusammenfassende Ergebnisse
-write.csv2(ergebnis_2016, file.path(pfad_ausgabe, "Uebereinstimmung_2016.csv"), row.names = FALSE)
+write.csv2(ergebnis_2016, here::here(pfad_ausgabe, "Uebereinstimmung_2016.csv"), row.names = FALSE)
 
-write.csv2(ergebnis_2017, file.path(pfad_ausgabe, "Uebereinstimmung_2017.csv"), row.names = FALSE)
+write.csv2(ergebnis_2017, here::here(pfad_ausgabe, "Uebereinstimmung_2017.csv"), row.names = FALSE)
 
 # Relative Konfusionsmatrizen
-write.csv2(konfusion_2016_rel,file.path(pfad_ausgabe, "Konfusionsmatrix_2016.csv"),row.names = FALSE)
+write.csv2(konfusion_2016_rel,here::here(pfad_ausgabe, "Konfusionsmatrix_2016.csv"),row.names = FALSE)
 
-write.csv2(konfusion_2017_rel, file.path(pfad_ausgabe, "Konfusionsmatrix_2017.csv"), row.names = FALSE)
+write.csv2(konfusion_2017_rel, here::here(pfad_ausgabe, "Konfusionsmatrix_2017.csv"), row.names = FALSE)
 
 # Vollständige Vergleichsobjekte für spätere Analysen
-saveRDS(vergleich_2016, file.path(pfad_ausgabe, "Vergleich_2016.rds"))
+saveRDS(vergleich_2016, here::here(pfad_ausgabe, "Vergleich_2016.rds"))
 
-saveRDS(vergleich_2017, file.path(pfad_ausgabe, "Vergleich_2017.rds"))
+saveRDS(vergleich_2017, here::here(pfad_ausgabe, "Vergleich_2017.rds"))
 
-write.csv2(anteile_as17, file.path(pfad_ausgabe, "AS17_Anteile_Kulturgruppen.csv"), row.names = FALSE)
-write.csv2(prognosen_as17, file.path(pfad_ausgabe, "AS17_Prognosewahrscheinlichkeiten.csv"), row.names = FALSE)
-write.csv2(ergebnis_methoden, file.path(pfad_ausgabe, "Vergleich_AS17_Prognosemethoden.csv"), row.names = FALSE)
+write.csv2(anteile_as17, here::here(pfad_ausgabe, "AS17_Anteile_Kulturgruppen.csv"), row.names = FALSE)
+write.csv2(prognosen_as17, here::here(pfad_ausgabe, "AS17_Prognosewahrscheinlichkeiten.csv"), row.names = FALSE)
+write.csv2(ergebnis_methoden, here::here(pfad_ausgabe, "Vergleich_AS17_Prognosemethoden.csv"), row.names = FALSE)
 
 dir.create(pfad_visualisierung, recursive = TRUE, showWarnings = FALSE)
 
 # Diagramme speichern
 # Konfusionsmatrix 2016
 ggsave(
-  file.path(pfad_visualisierung, "Konfusionsmatrix_2016.png"),
+  here::here(pfad_visualisierung, "Konfusionsmatrix_2016.png"),
   plot = plot_konfusion_2016,
   width = 24, height = 20,
   units = "cm", dpi = 300, bg = "white")
 
 # Konfusionsmatrix 2017
 ggsave(
-  file.path(pfad_visualisierung, "Konfusionsmatrix_2017.png"),
+  here::here(pfad_visualisierung, "Konfusionsmatrix_2017.png"),
   plot = plot_konfusion_2017,
   width = 24, height = 20,
   units = "cm", dpi = 300, bg = "white")
 
 # Übereinstimmung nach AS17-Klasse
 ggsave(
-  file.path(pfad_visualisierung, "Uebereinstimmung_Klassen.png"),
+  here::here(pfad_visualisierung, "Uebereinstimmung_Klassen.png"),
   plot = plot_genauigkeit_klassen,
   width = 25, height = 18,
   units = "cm", dpi = 300, bg = "white")
 
 # Absolute Abweichungen nach AS17-Klasse
 ggsave(
-  file.path(pfad_visualisierung, "Abweichungen_Klassen.png"),
+  here::here(pfad_visualisierung, "Abweichungen_Klassen.png"),
   plot = plot_abweichungen_klassen,
   width = 25, height = 18,
   units = "cm", dpi = 300, bg = "white")
 
 # AS-Übereinstimmung nach Top-1-Wahrscheinlichkeit
 ggsave(
-  file.path(pfad_visualisierung, "Uebereinstimmung_Wahrscheinlichkeit.png"),
+  here::here(pfad_visualisierung, "Uebereinstimmung_Wahrscheinlichkeit.png"),
   plot = plot_vergleich_wahrscheinlichkeit,
   width = 24, height = 17,
   units = "cm", dpi = 300, bg = "white")
 
 # AS-Übereinstimmung nach Entropie
 ggsave(
-  file.path(pfad_visualisierung, "Uebereinstimmung_Entropie.png"),
+  here::here(pfad_visualisierung, "Uebereinstimmung_Entropie.png"),
   plot = plot_vergleich_entropie,
   width = 22, height = 16,
   units = "cm", dpi = 300, bg = "white")
@@ -901,14 +901,14 @@ ggsave(
 
 # Räumliche Übereinstimmung 2016
 ggsave(
-  file.path(pfad_visualisierung, "Karte_Vergleich_2016.png"),
+  here::here(pfad_visualisierung, "Karte_Vergleich_2016.png"),
   plot = plot_karte_vergleich_2016,
   width = 25, height = 22,
   units = "cm", dpi = 300, bg = "white")
 
 # Räumliche Übereinstimmung 2017
 ggsave(
-  file.path(pfad_visualisierung, "Karte_Vergleich_2017.png"),
+  here::here(pfad_visualisierung, "Karte_Vergleich_2017.png"),
   plot = plot_karte_vergleich_2017,
   width = 25, height = 22,
   units = "cm", dpi = 300, bg = "white")
