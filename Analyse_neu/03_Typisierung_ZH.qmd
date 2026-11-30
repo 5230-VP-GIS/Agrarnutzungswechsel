@@ -17,8 +17,18 @@ knitr:
 
 Dieses Dokument beantwortet zwei Fragen:
 
-1.  **Welche typischen Muster der Fruchtfolge lassen sich in den Daten erkennen?**
-2.  **Wie lange bleibt eine Kunstwiese ohne Unterbruch bestehen?**
+1.  **FF-AG-1a: Welche typischen Fruchtfolgemuster und Nutzungsabfolgen lassen sich von 2017 bis 2025 identifizieren?** (Kapitel 5–7)
+2.  **FF-AG-1b: Wie lange bleiben temporäre Kunstwiesen durchschnittlich in einer Fruchtfolge bestehen und welche Kulturen treten davor und danach auf?** (Kapitel 8–9)
+
+| Kapitel | Inhalt |
+|--------------------------------------|----------------------------------|
+| 0–3 | Daten einlesen, Kulturgruppen, Auswahl der Punkte |
+| 4 | Begriffe und Vorgehen für beide Fragen |
+| 5–6 | Analyse FF-AG-1a: Fruchtfolgetypen (regelbasiert), Übergänge und häufige Abfolgen, Nutzungswechsel |
+| 7 | **Antwort auf FF-AG-1a** |
+| 8 | Analyse FF-AG-1b: Dauer der Kunstwiesen, Kulturen davor und danach |
+| 9 | **Antwort auf FF-AG-1b** |
+| 10 | Ergebnisse speichern |
 
 **Datengrundlage** ist `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg` aus der Datenaufbereitung (Schritt 3). Jeder Arealstatistik-Punkt trägt für die Jahre 2017–2025 die Nutzung der Fläche, in der er liegt. Die Punkte bilden ein regelmässiges Raster mit 100 m Abstand. Ein Punkt steht also für rund 1 ha, und Anteile an Punkten entsprechen Flächenanteilen.
 
@@ -31,8 +41,6 @@ Die Zeitreihe beginnt nicht in allen Gemeinden gleich früh (siehe Datenaufberei
 ```{r}
 library(sf)
 library(ggplot2)
-library(TraMineR) # Sequenzanalyse
-library(cluster)  # PAM-Clustering, Silhouette
 library(survival) # Kaplan-Meier
 
 pfad_punkte  <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
@@ -41,10 +49,17 @@ pfad_ausgabe <- file.path("data", "Typisierung_Fruchtfolge_ZH.gpkg")
 
 # Parameter
 min_jahre_ff <- 5     # Mindestanzahl Jahre in einer Fruchtfolgefläche
-n_stichprobe <- 5000  # Anzahl Sequenzen für das Clustering
-k_bereich    <- 3:12  # geprüfte Anzahl Typen
-k_typen      <- 10    # Anzahl Typen (Begründung in Abschnitt 5.2); NULL = beste Silhouette
-set.seed(2025)
+set.seed(2025)       # Stichprobe für die Sequenzgrafik
+
+# Schwellen der Fruchtfolgetypen: Mindestanteil der Jahre (Begründung in Abschnitt 5.1)
+schwellen <- c(
+  gruenland  = 0.25,  # Dauergrünland oder andere Nutzung
+  gemuese    = 0.25,  # Gemüse
+  kw_lang    = 0.60,  # Kunstwiese, langjährig
+  kw         = 0.25,  # Kunstwiese als Fruchtfolgeglied
+  hackfrucht = 0.20,  # Rüben, Kartoffeln
+  raps_leg   = 0.20   # Raps, Sonnenblumen, Körnerleguminosen
+)
 
 thema <- theme_minimal(base_size = 11) +
   theme(panel.grid.minor = element_blank(), plot.title.position = "plot",
@@ -159,11 +174,7 @@ z <- zustand[auswahl, ]
 reli <- attribute$RELI[auswahl]
 ```
 
-------------------------------------------------------------------------
-
-## 4. Zusammensetzung und Abfolgen
-
-### 4.1 Kulturgruppen pro Jahr
+Überblick über die ausgewählten Punkte: Anteil der Kulturgruppen pro Jahr.
 
 ```{r}
 #| fig-width: 9
@@ -191,165 +202,204 @@ ggplot(anteile_jahr, aes(jahr, Freq, fill = gruppe)) +
   thema
 ```
 
-### 4.2 Übergänge zum Folgejahr
+------------------------------------------------------------------------
 
-Welche Kulturgruppe folgt auf welche? Jede Zeile zeigt, wie sich die Punkte einer Kulturgruppe im Folgejahr verteilen (Zeilensumme 100 %). Gezählt werden alle Paare direkt aufeinanderfolgender Jahre.
+## 4. Begriffe
 
-```{r}
-#| fig-width: 9
-#| fig-height: 7
-von <- as.vector(z[, -ncol(z)])
-nach <- as.vector(z[, -1])
-ok <- !is.na(von) & !is.na(nach)
-uebergaenge <- table(von = factor(von[ok], stufen), nach = factor(nach[ok], stufen))
-uebergaenge <- uebergaenge[rowSums(uebergaenge) > 0, colSums(uebergaenge) > 0]
+FF-AG-1a fragt nach Fruchtfolgemustern und Nutzungsabfolgen, FF-AG-1b nach der Dauer der Kunstwiesen und den Kulturen davor und danach. Beides wird aus der Kulturgruppe abgeleitet, die ein Punkt in jedem Jahr hat. Die folgenden Begriffe werden in den Kapiteln 5 bis 9 durchgehend so verwendet.
 
-u <- as.data.frame(prop.table(uebergaenge, 1))
-u$n <- as.vector(uebergaenge)
-u$Freq[u$n == 0] <- NA
+- **Zeitreihe:** die Daten eines Punktes für alle Jahre 2017–2025, einschliesslich der Jahre, in denen die Gemeinde noch nicht erfasst war (Kapitel 1 und 3).
+- **Sequenz:** die Kulturgruppen eines Punktes Jahr für Jahr, vom ersten bis zum letzten beobachteten Jahr. Fehlende Jahre am Anfang oder am Ende der Zeitreihe gehören nicht dazu. Eine Sequenz ist deshalb je nach Gemeinde 5 bis 9 Jahre lang, meist 7 oder 8 Jahre.
+- **Kulturanteil:** Anteil der Jahre einer Sequenz, in denen eine Kultur oder Kulturgruppe angebaut wird. Bei 8 Jahren entspricht ein Jahr 12,5 %.
+- **Fruchtfolgetyp:** Einteilung der Punkte nach festen Regeln über ihre Kulturanteile (Kapitel 5). Die Reihenfolge der Kulturen spielt dafür keine Rolle.
+- **Übergang:** die Kulturgruppe in einem Jahr und die Kulturgruppe im Folgejahr (Abschnitt 6.1). Eine Sequenz mit *n* Jahren hat *n* − 1 Übergänge. Auch «bleibt gleich» ist ein Übergang.
+- **Kulturfolge:** die Sequenz, in der gleiche Folgejahre zu einem Eintrag zusammengefasst sind. Sie zeigt nur, welche Kultur auf welche folgt, nicht, wie lange eine Kultur bleibt.
+- **Dreierfolge:** drei aufeinanderfolgende Einträge einer Kulturfolge (Abschnitt 6.2). Wie verbreitet eine Dreierfolge ist, gibt ihre **Verbreitung** an: der Anteil der Punkte, deren Kulturfolge sie mindestens einmal enthält.
+- **Nutzungsabfolge:** die Sequenz, in der die Kulturgruppen zu drei Nutzungen zusammengefasst sind: Fruchtfolgefläche, Dauergrünland und andere Nutzung. Ein **Nutzungswechsel** ist ein Wechsel zwischen diesen drei Nutzungen (Abschnitt 6.3).
+- **Kunstwiesenphase:** ein oder mehrere direkt aufeinanderfolgende Jahre mit Kunstwiese. Sie entspricht einer temporären Kunstwiese und ist die Einheit für FF-AG-1b (Kapitel 8).
+- **Vorkultur / Folgenutzung:** die Kulturgruppe im Jahr direkt vor bzw. direkt nach einer Kunstwiesenphase.
+- **Zensiert:** Der Beginn oder das Ende einer Kunstwiesenphase liegt ausserhalb der beobachteten Jahre. Die tatsächliche Dauer ist dann unbekannt, die Kunstwiese bestand aber mindestens so lange wie beobachtet.
 
-ggplot(u, aes(nach, von, fill = Freq)) +
-  geom_tile(colour = "white", linewidth = 0.8) +
-  geom_text(aes(label = ifelse(is.na(Freq) | Freq < 0.005, "", round(100 * Freq)),
-                colour = !is.na(Freq) & Freq > 0.4), size = 3) +
-  scale_colour_manual(values = c(`FALSE` = "grey15", `TRUE` = "white"), guide = "none") +
-  scale_fill_gradient(low = "#e3eefb", high = "#0d366b", na.value = "grey97",
-                      labels = function(x) paste0(round(100 * x), " %"), name = "Anteil") +
-  scale_y_discrete(limits = rev) +
-  labs(title = "Übergänge von einem Jahr zum nächsten",
-       subtitle = sprintf("%s Übergänge, Werte in %% der Zeile", tausender(sum(uebergaenge))),
-       x = "Folgejahr", y = "Jahr") +
-  thema + theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 40, hjust = 1))
-```
+Beispiel eines Punktes, der von 2017 bis 2025 beobachtet wird:
 
-Wie oft folgt eine Kulturgruppe auf sich selbst?
+| Jahr | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|
+| Kulturgruppe | Getreide | Mais | Kunstwiese | Kunstwiese | Kunstwiese | Mais | Getreide | Getreide | Dauergrünland |
+| Nutzung | FF | FF | FF | FF | FF | FF | FF | FF | DG |
 
-```{r}
-selbstfolge <- diag(uebergaenge[intersect(rownames(uebergaenge), colnames(uebergaenge)),
-                                intersect(rownames(uebergaenge), colnames(uebergaenge))])
-data.frame(
-  Gruppe = names(selbstfolge),
-  Uebergaenge = rowSums(uebergaenge)[names(selbstfolge)],
-  Selbstfolge = round(100 * selbstfolge / rowSums(uebergaenge)[names(selbstfolge)], 1)
-) |> knitr::kable(row.names = FALSE, col.names = c("Gruppe", "Übergänge", "Gleiche Gruppe im Folgejahr (%)"),
-                  format.args = list(big.mark = "'"))
-```
+FF = Fruchtfolgefläche, DG = Dauergrünland
 
-### 4.3 Häufigste Abfolgen über drei Jahre
+| Begriff | Beispiel |
+|------------------------------------|------------------------------------|
+| Sequenz (9 Jahre) | Getreide → Mais → Kunstwiese → Kunstwiese → Kunstwiese → Mais → Getreide → Getreide → Dauergrünland |
+| Kulturanteile | Getreide 33 %, Kunstwiese 33 %, Mais 22 %, Dauergrünland 11 % |
+| Fruchtfolgetyp | Futterbau-Fruchtfolge (Kunstwiese ≥ 25 %, aber \< 60 %; Abschnitt 5.1) |
+| Übergänge (8) | Getreide → Mais, Mais → Kunstwiese, Kunstwiese → Kunstwiese (2×), Kunstwiese → Mais, Mais → Getreide, Getreide → Getreide, Getreide → Dauergrünland |
+| Kulturfolge (6 Einträge) | Getreide → Mais → Kunstwiese → Mais → Getreide → Dauergrünland |
+| Dreierfolgen (4) | Getreide → Mais → Kunstwiese; Mais → Kunstwiese → Mais; Kunstwiese → Mais → Getreide; Mais → Getreide → Dauergrünland |
+| Nutzungsabfolge | Fruchtfolgefläche → Dauergrünland (1 Nutzungswechsel, 2025) |
+| Kunstwiesenphase | 2019–2021, 3 Jahre, Beginn und Ende beobachtet |
+| Vorkultur / Folgenutzung | Mais / Mais |
 
-Alle Abfolgen über drei direkt aufeinanderfolgende Jahre. Ein Punkt mit 9 Jahren liefert 7 solche Abfolgen.
+**Vorgehen FF-AG-1a**
 
-```{r}
-#| fig-width: 9
-#| fig-height: 7
-dreier <- unlist(lapply(seq_len(ncol(z) - 2), function(j) {
-  a <- z[, j]; b <- z[, j + 1]; c <- z[, j + 2]
-  ok <- !is.na(a) & !is.na(b) & !is.na(c)
-  paste(a[ok], b[ok], c[ok], sep = " → ")
-}))
-top_dreier <- head(sort(table(dreier), decreasing = TRUE), 25)
-top_dreier <- data.frame(abfolge = names(top_dreier), n = as.integer(top_dreier))
-top_dreier$anteil <- top_dreier$n / length(dreier)
-top_dreier$abfolge <- factor(top_dreier$abfolge, rev(top_dreier$abfolge))
+1.  **Fruchtfolgetypen (Kapitel 5):** Was wird auf einer Fläche angebaut? Die Punkte werden nach Regeln über ihre Kulturanteile in Typen eingeteilt.
+2.  **Abfolgen (Kapitel 6):** In welcher Reihenfolge folgen die Kulturen aufeinander? Übergangsmatrix, häufige Dreierfolgen und Nutzungswechsel beschreiben die Abfolgen direkt, ohne die Punkte in Gruppen einzuteilen.
+3.  **Antwort (Kapitel 7):** Zusammenfassung als Antwort auf FF-AG-1a.
 
-ggplot(top_dreier, aes(n, abfolge)) +
-  geom_col(fill = "#2a78d6", width = 0.7) +
-  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.12)), labels = tausender) +
-  labs(title = "Die 25 häufigsten Abfolgen über drei Jahre",
-       subtitle = sprintf("Anteil an allen %s Dreijahres-Abfolgen", tausender(length(dreier))),
-       x = "Anzahl", y = NULL) +
-  thema + theme(panel.grid.major.y = element_blank())
-```
+**Vorgehen FF-AG-1b**
+
+1.  **Kunstwiesenphasen (Abschnitt 8.1):** Alle Kunstwiesenphasen werden aus den Zeitreihen herausgelesen.
+2.  **Dauer (Abschnitt 8.2):** Wie lange eine Kunstwiese besteht, schätzt die Kaplan-Meier-Methode. Sie berücksichtigt, dass viele Phasen 2025 noch nicht beendet sind.
+3.  **Davor und danach (Abschnitte 8.3–8.4):** Welche Kulturen stehen vor und nach der Kunstwiese, und hängt die Folgenutzung von der Dauer ab?
+4.  **Antwort (Kapitel 9):** Zusammenfassung als Antwort auf FF-AG-1b.
 
 ------------------------------------------------------------------------
 
 ## 5. Fruchtfolgetypen
 
-### 5.1 Methode
+### 5.1 Regeln
 
-Die Zeitreihe jedes Punktes wird als Sequenz von Kulturgruppen behandelt, z. B. `Kunstwiese → Kunstwiese → Mais → Getreide → Raps → Getreide`. Ähnliche Sequenzen werden zu Typen zusammengefasst:
+Die Fruchtfolgetypen werden nicht durch ein Clusterverfahren gebildet, sondern nach festen, fachlich begründeten Regeln. Damit ist jeder Typ nachvollziehbar definiert, und der Name des Typs trifft auf alle seine Punkte zu.
 
-- **Distanz:** Optimal Matching (OM) mit konstanten Kosten (Ersetzen = 2, Einfügen/Löschen = 1). Mit den günstigen Einfüge- und Löschkosten gelten auch Fruchtfolgen als ähnlich, die gleich aufgebaut, aber um ein Jahr verschoben sind. Die Distanz wird auf die Sequenzlänge normiert, weil die Zeitreihen je nach Gemeinde 5 bis 9 Jahre lang sind.
-- **Clustering:** PAM (Partitioning Around Medoids) auf einer Zufallsstichprobe von `r n_stichprobe` Sequenzen. Jeder Typ wird durch seine **Medoid-Sequenz** repräsentiert, eine tatsächlich vorkommende, möglichst zentrale Sequenz.
-- **Zuordnung:** Alle ausgewählten Punkte werden dem Typ mit der nächstgelegenen Medoid-Sequenz zugeordnet.
-- **Anzahl Typen:** fest vorgegeben mit dem Parameter `k_typen` im Setup (Begründung in Abschnitt 5.2).
+Grundlage sind die **Kulturanteile** jedes ausgewählten Punktes (Kapitel 3). Dafür werden die Kulturgruppen zu sechs Merkmalen zusammengefasst:
 
-Fehlende Jahre am Anfang (Gemeinde noch nicht erfasst) oder am Ende werden weggelassen. Die Sequenzen beginnen also im ersten beobachteten Jahr.
+| Merkmal                 | Kulturgruppen                         |
+|-------------------------|---------------------------------------|
+| Kunstwiese              | Kunstwiese                            |
+| Gemüse                  | Gemüse                                |
+| Hackfrucht              | Rüben, Kartoffeln                     |
+| Raps/Leguminosen        | Raps, Sonnenblumen, Körnerleguminosen |
+| Getreide/Mais           | Getreide, Mais                        |
+| Nicht Fruchtfolgefläche | Dauergrünland, Andere Nutzung         |
 
-```{r}
-seqs <- seqdef(z, alphabet = stufen, states = stufen, labels = stufen, cpal = unname(farben[stufen]),
-               left = "DEL", right = "DEL", gaps = "DEL", xtstep = 1)
-
-stichprobe <- sort(sample(nrow(z), min(n_stichprobe, nrow(z))))
-distanz <- seqdist(seqs[stichprobe, ], method = "OM", sm = "CONSTANT", indel = 1, norm = "auto")
-```
-
-### 5.2 Anzahl Typen
-
-Die Silhouette misst, wie klar die Sequenzen ihrem Typ zugeordnet sind (−1 bis 1, höher ist besser).
-
-Die Silhouette ist bei 3 Typen am höchsten. Diese Lösung trennt aber nur grob Acker, Kunstwiese und Gemüse, und der Ackertyp umfasst rund drei Viertel aller Punkte. Ab 4 Typen ist die Silhouette durchgehend tief (rund 0,1). Die Fruchtfolgen gehen also fliessend ineinander über und bilden keine scharf getrennten Gruppen. Die Anzahl Typen wird deshalb nach der agronomischen Lesbarkeit gewählt. Mit 10 Typen werden die gängigen Fruchtfolgen getrennt:
-
-- Getreide–Mais im Wechsel 1:1 und 2:1
-- Fruchtfolgen mit Rüben und Raps
-- Hackfruchtfolgen mit Kartoffeln
-- Gemüse
-- mehrere Typen mit unterschiedlich langen Kunstwiesenphasen
-
-Mehr Typen spalten vor allem die Kunstwiesentypen weiter auf.
+Die Regeln werden der Reihe nach geprüft. Ein Punkt erhält den **ersten Typ, dessen Bedingung er erfüllt**. Prägende und seltene Nutzungen stehen deshalb vorne: Eine Fläche mit drei Jahren Gemüse ist ein Gemüsebaubetrieb, auch wenn daneben Getreide wächst.
 
 ```{r}
-#| fig-width: 7
-#| fig-height: 3.5
-pam_fits <- lapply(k_bereich, function(k) pam(as.dist(distanz), k = k, diss = TRUE, pamonce = 5))
-silhouette_k <- data.frame(k = k_bereich, silhouette = sapply(pam_fits, function(f) f$silinfo$avg.width))
+merkmal_gruppen <- list(
+  "Kunstwiese"              = "Kunstwiese",
+  "Gemüse"                  = "Gemüse",
+  "Hackfrucht"              = c("Rüben", "Kartoffeln"),
+  "Raps/Leguminosen"        = c("Raps", "Sonnenblumen", "Körnerleguminosen"),
+  "Getreide/Mais"           = c("Getreide", "Mais"),
+  "Nicht Fruchtfolgefläche" = c("Dauergrünland", "Andere Nutzung")
+)
+n_jahre <- rowSums(!is.na(z))
+anteile <- sapply(merkmal_gruppen, function(k) rowSums(matrix(z %in% k, nrow = nrow(z))) / n_jahre)
 
-k <- if (is.null(k_typen)) silhouette_k$k[which.max(silhouette_k$silhouette)] else k_typen
+# Typen in der Reihenfolge der Regeln (erste erfüllte Regel gilt)
+typ_regeln <- data.frame(
+  name = c("Acker–Grünland-Wechsel", "Gemüsebau", "Langjährige Kunstwiese", "Futterbau-Fruchtfolge",
+           "Vielseitiger Ackerbau", "Hackfruchtfolge", "Ackerbau mit Raps/Leguminosen",
+           "Getreide–Mais-Fruchtfolge"),
+  regel = c(
+    sprintf("Nicht Fruchtfolgefläche ≥ %.0f %%", 100 * schwellen[["gruenland"]]),
+    sprintf("Gemüse ≥ %.0f %%", 100 * schwellen[["gemuese"]]),
+    sprintf("Kunstwiese ≥ %.0f %%", 100 * schwellen[["kw_lang"]]),
+    sprintf("Kunstwiese ≥ %.0f %%", 100 * schwellen[["kw"]]),
+    sprintf("Hackfrucht ≥ %.0f %% und Raps/Leguminosen ≥ %.0f %%",
+            100 * schwellen[["hackfrucht"]], 100 * schwellen[["raps_leg"]]),
+    sprintf("Hackfrucht ≥ %.0f %%", 100 * schwellen[["hackfrucht"]]),
+    sprintf("Raps/Leguminosen ≥ %.0f %%", 100 * schwellen[["raps_leg"]]),
+    "alle übrigen Punkte"),
+  beschreibung = c(
+    "Fläche wechselt über mehrere Jahre zwischen Acker und Dauergrünland oder anderer Nutzung.",
+    "Gemüse wird regelmässig oder dauernd angebaut.",
+    "Kunstwiese über den grössten Teil der Zeit; Ackerkulturen höchstens als kurzer Unterbruch.",
+    "Mehrjährige Kunstwiese als festes Glied einer Fruchtfolge mit Ackerkulturen.",
+    "Ackerfruchtfolge mit Hackfrüchten und mit Raps oder Leguminosen.",
+    "Ackerfruchtfolge mit Rüben oder Kartoffeln.",
+    "Ackerfruchtfolge mit Raps, Sonnenblumen oder Körnerleguminosen.",
+    "Getreide und Mais dominieren; andere Kulturen höchstens vereinzelt.")
+)
 
-ggplot(silhouette_k, aes(k, silhouette)) +
-  geom_line(colour = "grey50") +
-  geom_point(aes(colour = k == !!k), size = 2.5) +
-  scale_colour_manual(values = c(`FALSE` = "grey50", `TRUE` = "#c9372c"), guide = "none") +
-  scale_x_continuous(breaks = k_bereich) +
-  labs(title = "Mittlere Silhouette nach Anzahl Typen", subtitle = sprintf("Gewählt: %d Typen", k),
-       x = "Anzahl Typen", y = "Silhouette") +
-  thema
-```
+klassiere <- function(a, s) {
+  ueber <- function(merkmal, schwelle) a[, merkmal] >= s[[schwelle]] - 1e-9
+  t <- rep(8L, nrow(a))  # Reihenfolge rückwärts setzen: die erste Regel überschreibt alle folgenden
+  t[ueber("Raps/Leguminosen", "raps_leg")] <- 7L
+  t[ueber("Hackfrucht", "hackfrucht")] <- 6L
+  t[ueber("Hackfrucht", "hackfrucht") & ueber("Raps/Leguminosen", "raps_leg")] <- 5L
+  t[ueber("Kunstwiese", "kw")] <- 4L
+  t[ueber("Kunstwiese", "kw_lang")] <- 3L
+  t[ueber("Gemüse", "gemuese")] <- 2L
+  t[ueber("Nicht Fruchtfolgefläche", "gruenland")] <- 1L
+  t
+}
 
-### 5.3 Zuordnung aller Punkte
-
-```{r}
-fit <- pam_fits[[match(k, k_bereich)]]
-medoid_idx <- stichprobe[fit$id.med]
-
-# Distanz jedes Punktes zu jeder Medoid-Sequenz, Zuordnung zum nächsten Medoid
-distanz_medoid <- seqdist(seqs, method = "OM", sm = "CONSTANT", indel = 1, norm = "auto",
-                          refseq = list(seq_len(nrow(seqs)), medoid_idx))
-typ_nr <- max.col(-distanz_medoid, ties.method = "first")
-
-# Typen nach Grösse nummerieren und nach den häufigsten Kulturgruppen benennen
-groesse <- table(typ_nr)
-neu_nr <- match(seq_len(k), order(-groesse))
-typ_nr <- neu_nr[typ_nr]
-medoid_idx <- medoid_idx[order(-groesse)]
-
-# Name = Kulturgruppen mit mindestens 10 % der Jahre, mit Anteil
-typ_name <- vapply(seq_len(k), function(t) {
-  a <- prop.table(table(factor(z[typ_nr == t, ], stufen)))
-  a <- head(sort(a[a >= 0.10], decreasing = TRUE), 4)
-  sprintf("T%d: %s", t, paste(sprintf("%s %.0f %%", names(a), 100 * a), collapse = ", "))
-}, character(1))
+typ_nr <- klassiere(anteile, schwellen)
+k <- nrow(typ_regeln)
+typ_name <- sprintf("T%d: %s", seq_len(k), typ_regeln$name)
 typ <- factor(typ_name[typ_nr], typ_name)
 
-medoid_text <- apply(z[medoid_idx, , drop = FALSE], 1, function(x) paste(x[!is.na(x)], collapse = " → "))
+data.frame(Typ = typ_name, Regel = typ_regeln$regel, Beschreibung = typ_regeln$beschreibung) |>
+  knitr::kable()
+```
+
+**Begründung der Schwellen.** Die Sequenzen sind meist 7 oder 8 Jahre lang. Die Schwellen sind so gewählt, dass sie ganzen Anbaujahren entsprechen:
+
+```{r}
+data.frame(
+  Schwelle = c("Nicht Fruchtfolgefläche", "Gemüse", "Kunstwiese (langjährig)", "Kunstwiese",
+               "Hackfrucht", "Raps/Leguminosen"),
+  Wert = sprintf("%.0f %%", 100 * schwellen[c("gruenland", "gemuese", "kw_lang", "kw", "hackfrucht", "raps_leg")]),
+  `Jahre bei 8-jähriger Sequenz` = ceiling(8 * schwellen[c("gruenland", "gemuese", "kw_lang", "kw", "hackfrucht", "raps_leg")] - 1e-9),
+  `Jahre bei 5-jähriger Sequenz` = ceiling(5 * schwellen[c("gruenland", "gemuese", "kw_lang", "kw", "hackfrucht", "raps_leg")] - 1e-9),
+  check.names = FALSE
+) |> knitr::kable()
+```
+
+- **Hackfrucht und Raps/Leguminosen ≥ 20 %:** mindestens zwei Anbaujahre in 7–9 Jahren. Ein einzelnes Jahr kann ein einmaliger Anbau sein. Zwei Jahre entsprechen einer Kultur, die regelmässig etwa alle drei bis vier Jahre wiederkehrt. Das ist bei Rüben, Kartoffeln und Raps wegen der nötigen Anbaupausen der übliche Rhythmus.
+- **Kunstwiese ≥ 25 %:** mindestens zwei Jahre Kunstwiese. Eine Kunstwiese, die als Glied der Fruchtfolge angelegt wird, steht meist zwei bis drei Jahre (Kapitel 8). Eine einzelne einjährige Kunstwiese prägt die Fruchtfolge nicht; solche Flächen bleiben bei den Ackertypen.
+- **Kunstwiese ≥ 60 %:** fünf oder mehr von acht Jahren. Die Fläche ist dann überwiegend Wiese, und Ackerkulturen sind nur noch ein Unterbruch.
+- **Gemüse ≥ 25 %:** mindestens zwei Jahre Gemüse. Gemüse ist eine Spezialkultur, die den Betrieb prägt; der Typ hat deshalb Vorrang vor den Ackertypen.
+- **Nicht Fruchtfolgefläche ≥ 25 %:** mindestens zwei Jahre Dauergrünland oder andere Nutzung. Ein einzelnes Jahr ist oft eine administrative Umteilung (Abschnitt 6.3) und reicht nicht für einen eigenen Typ.
+
+### 5.2 Anteile der Typen
+
+```{r}
+#| fig-width: 8
+#| fig-height: 4
+typen_info <- data.frame(
+  nr = seq_len(k), name = typ_regeln$name, typ = typ_name,
+  punkte = as.integer(table(factor(typ_nr, seq_len(k))))
+)
+typen_info$anteil <- typen_info$punkte / sum(typen_info$punkte)
+
+ggplot(typen_info, aes(anteil, factor(typ, rev(typ)))) +
+  geom_col(fill = "#2a78d6", width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
+  scale_x_continuous(labels = function(x) paste0(round(100 * x), " %"),
+                     expand = expansion(mult = c(0, 0.12))) +
+  labs(title = "Anteil der Fruchtfolgetypen",
+       subtitle = sprintf("%s ausgewählte Punkte (≈ ha)", tausender(nrow(z))), x = NULL, y = NULL) +
+  thema + theme(panel.grid.major.y = element_blank())
+
+data.frame(Typ = typ_name, Regel = typ_regeln$regel, Punkte = typen_info$punkte,
+           Anteil = sprintf("%.1f %%", 100 * typen_info$anteil)) |>
+  knitr::kable(format.args = list(big.mark = "'"))
+```
+
+### 5.3 Robustheit der Schwellen
+
+Wie stark hängen die Anteile von den gewählten Schwellen ab? Jede Schwelle wird einzeln um 12,5 Prozentpunkte (ein Jahr bei 8 Jahren) erhöht und gesenkt, die übrigen bleiben gleich. Die Tabelle zeigt den Anteil jedes Typs mit den gewählten Schwellen und den kleinsten und grössten Anteil über alle `r 2 * length(schwellen)` Varianten.
+
+```{r}
+varianten <- unlist(lapply(names(schwellen), function(n) {
+  lapply(c(-0.125, 0.125), function(d) { s <- schwellen; s[[n]] <- s[[n]] + d; s })
+}), recursive = FALSE)
+anteil_var <- sapply(varianten, function(s) prop.table(table(factor(klassiere(anteile, s), seq_len(k)))))
+wechselt <- sapply(varianten, function(s) mean(klassiere(anteile, s) != typ_nr))
+
 data.frame(
   Typ = typ_name,
-  Punkte = as.integer(table(typ)),
-  Anteil = sprintf("%.1f %%", 100 * as.integer(table(typ)) / length(typ)),
-  Medoid = medoid_text
-) |> knitr::kable(format.args = list(big.mark = "'"))
+  `Gewählte Schwellen` = sprintf("%.1f %%", 100 * typen_info$anteil),
+  Minimum = sprintf("%.1f %%", 100 * apply(anteil_var, 1, min)),
+  Maximum = sprintf("%.1f %%", 100 * apply(anteil_var, 1, max)),
+  check.names = FALSE
+) |> knitr::kable()
 ```
+
+Je Variante wechseln im Mittel `r sprintf("%.1f %%", 100 * mean(wechselt))` der Punkte den Typ (höchstens `r sprintf("%.1f %%", 100 * max(wechselt))`). Die Typen mit grosser Spannweite liegen an einer Grenze, an der viele Punkte knapp über oder unter der Schwelle liegen.
 
 ### 5.4 Zusammensetzung der Typen
 
@@ -373,9 +423,9 @@ ggplot(zusammensetzung, aes(Freq, typ, fill = gruppe)) +
                 plot.margin = margin(5.5, 20, 5.5, 5.5))
 ```
 
-### 5.5 Verläufe pro Typ
+### 5.5 Sequenzen pro Typ
 
-Jede Zeile ist ein Punkt, jede Spalte ein Jahr. Pro Typ werden höchstens 300 zufällig gewählte Punkte gezeigt, sortiert nach ihrer Abfolge.
+Jede Zeile ist ein Punkt, jede Spalte ein Jahr. Pro Typ werden höchstens 300 zufällig gewählte Punkte gezeigt, sortiert nach ihrer Sequenz.
 
 ```{r}
 #| fig-width: 10
@@ -399,22 +449,260 @@ ggplot(verlauf, aes(jahr, zeile, fill = gruppe)) +
   scale_fill_manual(values = farben, name = NULL, drop = TRUE) +
   scale_x_continuous(breaks = jahre, expand = c(0, 0)) +
   scale_y_reverse(expand = c(0, 0)) +
-  labs(title = "Verläufe pro Fruchtfolgetyp", x = NULL, y = NULL) +
+  labs(title = "Sequenzen pro Fruchtfolgetyp", x = NULL, y = NULL) +
   thema + theme(panel.grid = element_blank(), axis.text.y = element_blank(),
                 axis.text.x = element_text(angle = 90, vjust = 0.5), legend.position = "bottom")
 ```
 
+### 5.6 Kennzahlen pro Typ
+
+- **Kulturgruppen:** Anzahl verschiedener Kulturgruppen pro Punkt.
+- **Wechsel pro Jahr:** Anzahl Wechsel der Kulturgruppe, geteilt durch die Anzahl Übergänge. 1 bedeutet: jedes Jahr eine andere Kultur; 0 bedeutet: immer dieselbe.
+- **Anteil Kunstwiese, Getreide/Mais, Mais:** mittlerer Kulturanteil.
+- **Mit Kunstwiese:** Anteil der Punkte mit mindestens einem Jahr Kunstwiese.
+
+```{r}
+n_gruppen <- apply(z, 1, function(x) length(unique(x[!is.na(x)])))
+n_wechsel <- rowSums(z[, -1] != z[, -ncol(z)], na.rm = TRUE)
+wechsel_rate <- n_wechsel / (n_jahre - 1)
+anteil_mais <- rowSums(z == "Mais", na.rm = TRUE) / n_jahre
+
+mittel <- function(x) c(tapply(x, typ, mean), mean(x))
+prozent_spalte <- function(x) sprintf("%.0f %%", 100 * mittel(x))
+kennzahlen <- data.frame(
+  Typ = c(typ_name, "Alle"),
+  Kulturgruppen = round(mittel(n_gruppen), 1),
+  `Wechsel pro Jahr` = round(mittel(wechsel_rate), 2),
+  `Anteil Kunstwiese` = prozent_spalte(anteile[, "Kunstwiese"]),
+  `Anteil Getreide/Mais` = prozent_spalte(anteile[, "Getreide/Mais"]),
+  `Anteil Mais` = prozent_spalte(anteil_mais),
+  `Mit Kunstwiese` = prozent_spalte(anteile[, "Kunstwiese"] > 0),
+  check.names = FALSE
+)
+knitr::kable(kennzahlen, row.names = FALSE)
+```
+
 ------------------------------------------------------------------------
 
-## 6. Dauer der Kunstwiese
+## 6. Abfolgen
 
-### 6.1 Kunstwiesenphasen
+Die Fruchtfolgetypen beschreiben, *was* auf einer Fläche angebaut wird. Dieses Kapitel beschreibt, *in welcher Reihenfolge*. Die Abfolgen werden direkt über alle Punkte ausgezählt; die Punkte müssen dafür keiner Gruppe zugeordnet werden.
 
-Eine **Kunstwiesenphase** ist eine Folge direkt aufeinanderfolgender Jahre, in denen ein Punkt in einer Kunstwiese liegt. Betrachtet werden alle Punkte, nicht nur die Auswahl aus Abschnitt 3.
+### 6.1 Übergänge von Jahr zu Jahr
 
-- Die Phase **endet**, wenn im Folgejahr eine andere Nutzung beobachtet wird: eine Ackerkultur, Dauergrünland oder eine andere Nutzung.
-- **Beginn unbekannt:** Die Phase beginnt im ersten beobachteten Jahr des Punktes. Wie lange die Kunstwiese vorher schon bestand, ist unbekannt (links zensiert). Diese Phasen werden nur beschrieben, nicht in die Dauerschätzung einbezogen.
-- **Ende unbekannt:** Die Phase dauert bis 2025 oder bis zu einem fehlenden Jahr (rechts zensiert). Die Kunstwiese bestand mindestens so lange. Das berücksichtigt die Kaplan-Meier-Schätzung.
+Die Übergangsmatrix zeigt für jede Kulturgruppe, welche Kulturgruppe im Folgejahr folgt. Gezählt werden alle Übergänge der ausgewählten Punkte. Jede Zeile ergibt 100 %. Die Diagonale zeigt, wie oft eine Kultur im Folgejahr gleich bleibt.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 7.5
+von <- as.vector(z[, -ncol(z)])
+nach <- as.vector(z[, -1])
+ok <- !is.na(von) & !is.na(nach)
+ueb <- as.data.frame(table(von = factor(von[ok], stufen), nach = factor(nach[ok], stufen)))
+ueb$anteil <- ueb$Freq / ave(ueb$Freq, ueb$von, FUN = sum)
+ueb <- ueb[ueb$Freq > 0, ]
+n_von <- tapply(ueb$Freq, ueb$von, sum)
+n_von <- n_von[!is.na(n_von)]
+
+ggplot(ueb, aes(nach, von, fill = anteil)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = ifelse(anteil >= 0.02, sprintf("%.0f", 100 * anteil), ""),
+                colour = anteil > 0.45), size = 3) +
+  scale_colour_manual(values = c(`FALSE` = "grey15", `TRUE` = "white"), guide = "none") +
+  scale_fill_gradient(low = "#eef4fb", high = "#0b3d7a", labels = function(x) paste0(round(100 * x), " %"),
+                      name = "Anteil\nder Zeile") +
+  scale_y_discrete(limits = rev(names(n_von)),
+                   labels = function(x) sprintf("%s (n = %s)", x, trimws(tausender(n_von[x])))) +
+  labs(title = "Übergangsmatrix: Kultur im Jahr t → Kultur im Jahr t + 1",
+       subtitle = sprintf("%s Übergänge; Werte in %% der Zeile, nur Werte ab 2 %% beschriftet",
+                          tausender(sum(ueb$Freq))),
+       x = "Folgejahr", y = "Jahr t") +
+  thema + theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 40, hjust = 1))
+```
+
+Häufigste Folgekultur jeder Kulturgruppe, wenn die Kultur wechselt (ohne «bleibt gleich»):
+
+```{r}
+folgekultur <- do.call(rbind, lapply(names(n_von), function(g) {
+  u <- ueb[ueb$von == g, ]
+  bleibt <- sum(u$Freq[u$nach == g]) / sum(u$Freq)
+  u <- u[u$nach != g, ]
+  u <- u[order(-u$Freq), ]
+  a <- u$Freq / sum(u$Freq)
+  data.frame(Kultur = g, `Übergänge` = sum(n_von[g]), `Bleibt gleich` = bleibt,
+             `1. Folgekultur` = sprintf("%s (%.0f %%)", u$nach[1], 100 * a[1]),
+             `2. Folgekultur` = if (nrow(u) > 1) sprintf("%s (%.0f %%)", u$nach[2], 100 * a[2]) else "",
+             folge1 = as.character(u$nach[1]), folge1_anteil = a[1], check.names = FALSE)
+}))
+anzeige <- folgekultur[, 1:5]
+anzeige$`Bleibt gleich` <- sprintf("%.0f %%", 100 * anzeige$`Bleibt gleich`)
+knitr::kable(anzeige, format.args = list(big.mark = "'"), row.names = FALSE)
+```
+
+Die Prozente der Folgekulturen beziehen sich auf die Übergänge, bei denen die Kultur wechselt.
+
+### 6.2 Häufige Dreierfolgen
+
+Welche Abfolgen von drei Kulturen sind verbreitet? Grundlage sind die Kulturfolgen (gleiche Folgejahre zusammengefasst, Kapitel 4). Eine mehrjährige Kunstwiese zählt daher gleich wie eine einjährige; wie lange eine Kunstwiese bleibt, wertet Kapitel 8 aus. Die **Verbreitung** ist der Anteil der Punkte, deren Kulturfolge die Dreierfolge mindestens einmal enthält.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 7
+kulturfolge <- lapply(seq_len(nrow(z)), function(i) {
+  x <- z[i, ]
+  rle(x[!is.na(x)])$values
+})
+dreier_pro_punkt <- lapply(kulturfolge, function(v) {
+  n <- length(v)
+  if (n < 3) return(character(0))
+  unique(paste(v[1:(n - 2)], v[2:(n - 1)], v[3:n], sep = " → "))
+})
+n_unter_drei <- sum(lengths(kulturfolge) < 3)
+
+verbreitung <- sort(table(unlist(dreier_pro_punkt)), decreasing = TRUE) / nrow(z)
+top_kf <- head(verbreitung, 25)
+top_kf <- data.frame(abfolge = names(top_kf), anteil = as.numeric(top_kf))
+top_kf$abfolge <- factor(top_kf$abfolge, rev(top_kf$abfolge))
+
+ggplot(top_kf, aes(anteil, abfolge)) +
+  geom_col(fill = "#2a78d6", width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.12)),
+                     labels = function(x) paste0(round(100 * x), " %")) +
+  labs(title = "Die 25 verbreitetsten Dreierfolgen",
+       subtitle = sprintf("Anteil der %s ausgewählten Punkte, deren Kulturfolge die Dreierfolge enthält",
+                          tausender(nrow(z))),
+       x = "Verbreitung", y = NULL) +
+  thema + theme(panel.grid.major.y = element_blank())
+```
+
+`r tausender(n_unter_drei)` Punkte (`r sprintf("%.1f %%", 100 * n_unter_drei / nrow(z))`) haben eine Kulturfolge mit weniger als drei Einträgen, z. B. eine Kunstwiese über die ganze Zeit oder nur einen einzigen Wechsel. Sie enthalten keine Dreierfolge.
+
+**Typische Abfolgen pro Fruchtfolgetyp.** Die drei verbreitetsten Dreierfolgen innerhalb jedes Typs. Sie verbinden die Typen (was wird angebaut) mit den Abfolgen (in welcher Reihenfolge).
+
+```{r}
+typische_abfolgen <- do.call(rbind, lapply(seq_len(k), function(t) {
+  idx <- which(typ_nr == t)
+  if (length(idx) == 0) return(NULL)
+  v <- head(sort(table(unlist(dreier_pro_punkt[idx])), decreasing = TRUE) / length(idx), 3)
+  data.frame(Typ = typ_name[t], Rang = seq_along(v), Dreierfolge = names(v),
+             Verbreitung = sprintf("%.0f %%", 100 * as.numeric(v)))
+}))
+knitr::kable(typische_abfolgen, row.names = FALSE)
+```
+
+### 6.3 Nutzungswechsel
+
+Die bisherigen Abschnitte betrachten die Kulturen. Hier geht es um die Nutzungsabfolge (Kapitel 4): Wie oft wechselt eine Fläche zwischen Fruchtfolgefläche, Dauergrünland und anderer Nutzung (z. B. Dauerkulturen, Gehölze, Siedlung)? Betrachtet werden alle Punkte, die mindestens ein Jahr in einer Fruchtfolgefläche liegen, nicht nur die Auswahl aus Kapitel 3. Sonst würden gerade die Flächen fehlen, die die Fruchtfolgefläche verlassen. Fehlende Jahre werden übersprungen.
+
+Ein Wechsel von Kunstwiese zu Dauergrünland kann auch eine administrative Umteilung sein, ohne Änderung auf dem Feld. Das gilt besonders nach mehreren Jahren Kunstwiese (siehe Abschnitt 8.4).
+
+```{r}
+klasse3 <- c(setNames(rep("Fruchtfolgefläche", length(stufen_ff)), stufen_ff),
+             "Dauergrünland" = "Dauergrünland", "Andere Nutzung" = "Andere Nutzung")
+stufen3 <- unique(klasse3)
+
+mit_ff <- which(n_ff > 0)
+z3 <- matrix(unname(klasse3[zustand[mit_ff, ]]), nrow = length(mit_ff))
+
+# Wechsel der Klasse zwischen zwei beobachteten Jahren (fehlende Jahre übersprungen)
+wechsel3 <- lapply(seq_len(nrow(z3)), function(i) {
+  v <- rle(z3[i, !is.na(z3[i, ])])$values
+  if (length(v) < 2) return(NULL)
+  paste(v[-length(v)], v[-1], sep = " → ")
+})
+n_wechsel3 <- lengths(wechsel3)
+
+erste3 <- z3[cbind(seq_along(mit_ff), erstes[mit_ff])]
+letzte3 <- z3[cbind(seq_along(mit_ff), letztes[mit_ff])]
+
+data.frame(
+  Punkte = c("Mit mindestens 1 Jahr in Fruchtfolgefläche", "ohne Wechsel der Nutzung",
+             "mit 1 Wechsel", "mit 2 oder mehr Wechseln (hin und zurück)"),
+  Anzahl = c(length(mit_ff), sum(n_wechsel3 == 0), sum(n_wechsel3 == 1), sum(n_wechsel3 >= 2))
+) |> transform(Anteil = sprintf("%.1f %%", 100 * Anzahl / length(mit_ff))) |>
+  knitr::kable(format.args = list(big.mark = "'"))
+```
+
+Wechsel nach Richtung, gezählt über alle Punkte (ein Punkt kann mehrere Wechsel haben):
+
+```{r}
+w <- sort(table(unlist(wechsel3)), decreasing = TRUE)
+data.frame(Wechsel = names(w), Anzahl = as.integer(w)) |>
+  knitr::kable(format.args = list(big.mark = "'"))
+```
+
+Nutzung im ersten und im letzten beobachteten Jahr. Diese Tabelle zeigt die Bilanz über die ganze Zeit: Ein Punkt, der zu Dauergrünland wechselt und wieder zurück, zählt hier als unverändert.
+
+```{r}
+bilanz <- table(`Erstes Jahr` = factor(erste3, stufen3), `Letztes Jahr` = factor(letzte3, stufen3))
+bilanz
+```
+
+------------------------------------------------------------------------
+
+## 7. Antwort auf FF-AG-1a
+
+```{r}
+#| echo: false
+prozent <- function(x) sprintf("%.0f %%", 100 * x)
+ant <- setNames(typen_info$anteil, typ_regeln$name)
+ant_summe <- function(...) prozent(sum(ant[c(...)]))
+fk <- setNames(folgekultur$folge1, folgekultur$Kultur)
+fk_a <- setNames(folgekultur$folge1_anteil, folgekultur$Kultur)
+bleibt <- setNames(folgekultur$`Bleibt gleich`, folgekultur$Kultur)
+folge_text <- function(g) sprintf("auf %s folgt am häufigsten %s (%s der Wechsel)", g, fk[[g]], prozent(fk_a[[g]]))
+acker_typen <- c("Vielseitiger Ackerbau", "Hackfruchtfolge", "Ackerbau mit Raps/Leguminosen",
+                 "Getreide–Mais-Fruchtfolge")
+wr <- tapply(wechsel_rate, typ, mean)
+top3 <- head(top_kf, 3)
+```
+
+**Welche typischen Fruchtfolgemuster und Nutzungsabfolgen lassen sich von 2017 bis 2025 identifizieren?**
+
+**Fruchtfolgemuster.** Die `r tausender(nrow(z))` ausgewählten Punkte (≈ ha) lassen sich nach ihren Kulturanteilen `r k` Fruchtfolgetypen zuordnen (Kapitel 5). Sie bilden drei Gruppen:
+
+- **Ackerfruchtfolgen** (`r ant_summe(acker_typen)` der Punkte): Getreide und Mais bilden fast überall die Basis. Unterschieden wird, welche Kulturen regelmässig dazukommen: Hackfrüchte (`r ant_summe("Hackfruchtfolge")`), Raps oder Leguminosen (`r ant_summe("Ackerbau mit Raps/Leguminosen")`) oder beides (`r ant_summe("Vielseitiger Ackerbau")`). Getreide–Mais-Fruchtfolgen, in denen weitere Kulturen höchstens in einzelnen Jahren vorkommen, machen `r ant_summe("Getreide–Mais-Fruchtfolge")` aus.
+- **Fruchtfolgen mit Kunstwiese** (`r ant_summe("Futterbau-Fruchtfolge", "Langjährige Kunstwiese")`): Bei `r ant_summe("Futterbau-Fruchtfolge")` ist eine mehrjährige Kunstwiese festes Glied einer Fruchtfolge mit Ackerkulturen; bei `r ant_summe("Langjährige Kunstwiese")` ist die Fläche überwiegend Kunstwiese.
+- **Spezialfälle:** Gemüsebau (`r ant_summe("Gemüsebau")`) und Flächen, die zwischen Acker und Dauergrünland wechseln (`r ant_summe("Acker–Grünland-Wechsel")`).
+
+```{r}
+#| echo: false
+data.frame(Typ = typ_name, Regel = typ_regeln$regel, Anteil = prozent(typen_info$anteil),
+           Beschreibung = typ_regeln$beschreibung,
+           `Verbreitetste Dreierfolge` = typische_abfolgen$Dreierfolge[typische_abfolgen$Rang == 1][
+             match(typ_name, typische_abfolgen$Typ[typische_abfolgen$Rang == 1])],
+           check.names = FALSE) |> knitr::kable()
+```
+
+Die Ackertypen wechseln fast jedes Jahr die Kultur (`r sprintf("%.2f", min(wr[sprintf("T%d: %s", match(acker_typen, typ_regeln$name), acker_typen)]))` bis `r sprintf("%.2f", max(wr[sprintf("T%d: %s", match(acker_typen, typ_regeln$name), acker_typen)]))` Wechsel pro Jahr, Abschnitt 5.6). Langjährige Kunstwiesen und Gemüseflächen wechseln deutlich seltener, weil Kunstwiese und Gemüse oft mehrere Jahre hintereinander stehen.
+
+**Abfolgen.** Die Übergangsmatrix (Abschnitt 6.1) zeigt die typischen Folgen von Jahr zu Jahr: `r folge_text("Getreide")`, `r folge_text("Mais")` und `r folge_text("Kunstwiese")`. Getreide bleibt in `r prozent(bleibt[["Getreide"]])` der Fälle im Folgejahr Getreide, Kunstwiese in `r prozent(bleibt[["Kunstwiese"]])` der Fälle Kunstwiese. Die verbreitetsten Dreierfolgen sind (Abschnitt 6.2):
+
+1.  `r as.character(top3$abfolge[1])` (in `r prozent(top3$anteil[1])` der Punkte)
+2.  `r as.character(top3$abfolge[2])` (`r prozent(top3$anteil[2])`)
+3.  `r as.character(top3$abfolge[3])` (`r prozent(top3$anteil[3])`)
+
+**Nutzungsabfolgen.** Von den `r tausender(length(mit_ff))` Punkten, die mindestens ein Jahr in einer Fruchtfolgefläche liegen, bleiben `r prozent(mean(n_wechsel3 == 0))` über die ganze Zeit in der Fruchtfolgefläche (Abschnitt 6.3). Die übrigen `r prozent(mean(n_wechsel3 > 0))` wechseln mindestens einmal zwischen Fruchtfolgefläche, Dauergrünland und anderer Nutzung, meist zwischen Fruchtfolgefläche und Dauergrünland (`r tausender(sum(w[c("Dauergrünland → Fruchtfolgefläche", "Fruchtfolgefläche → Dauergrünland")], na.rm = TRUE))` von `r tausender(sum(w))` Wechseln). Wechsel von Dauergrünland in die Fruchtfolgefläche (`r tausender(w[["Dauergrünland → Fruchtfolgefläche"]])`) sind häufiger als umgekehrt (`r tausender(w[["Fruchtfolgefläche → Dauergrünland"]])`). Ein Teil dieser Wechsel dürfte auf administrative Umteilungen zwischen Kunstwiese und Dauergrünland zurückgehen und keine Änderung auf dem Feld bedeuten. Wechsel zu anderer Nutzung sind selten (`r tausender(w[["Fruchtfolgefläche → Andere Nutzung"]])` Wechsel von der Fruchtfolgefläche weg).
+
+**Grenzen.**
+
+- **Gesetzte Schwellen:** Die Typen beruhen auf fachlich begründeten, aber gesetzten Schwellen. Werden die Schwellen um ein Anbaujahr verschoben, wechseln im Mittel `r sprintf("%.0f %%", 100 * mean(wechselt))` der Punkte den Typ (Abschnitt 5.3). Einzelne Typen, vor allem die Ackertypen, schwanken dabei um mehrere Prozentpunkte. Die Anteile sind deshalb als Grössenordnung zu lesen, nicht als exakte Werte.
+- **Kurze Sequenzen:** Je nach Gemeinde umfasst eine Sequenz nur 5 bis 9 Jahre. Eine vierjährige Fruchtfolge ist darin höchstens zweimal zu sehen. Ob eine Kultur regelmässig oder nur einmal angebaut wird, lässt sich nur begrenzt unterscheiden.
+- **Übergangsphase 2017–2018:** Die Nutzungsflächen wurden gemeindeweise eingeführt. In diesen Jahren fehlen Daten für einen Teil der Gemeinden. Die Sequenzen beginnen deshalb nicht überall im gleichen Jahr.
+- **Administrative Umteilungen:** Wechsel zwischen Kunstwiese und Dauergrünland können auch eine Umteilung ohne Änderung auf dem Feld sein.
+
+------------------------------------------------------------------------
+
+## 8. Kunstwiesen: Dauer, Vorkultur und Folgenutzung
+
+### 8.1 Kunstwiesenphasen
+
+Jede Kunstwiesenphase (Kapitel 4) steht für eine temporäre Kunstwiese. Betrachtet werden alle Punkte mit mindestens einem Jahr Kunstwiese, nicht nur die Auswahl aus Kapitel 3. Sonst würden Kunstwiesen fehlen, die nur kurz in der Fruchtfolgefläche liegen, bevor sie zu Dauergrünland werden.
+
+- Die Phase **endet**, wenn im Folgejahr eine andere Kulturgruppe beobachtet wird: eine Ackerkultur, Dauergrünland oder eine andere Nutzung.
+- **Beginn unbekannt (links zensiert):** Die Phase beginnt im ersten beobachteten Jahr des Punktes oder nach einem fehlenden Jahr. Wie lange die Kunstwiese vorher schon bestand, ist unbekannt. Diese Phasen fliessen nicht in die Dauerschätzung ein, weil ihre Dauer systematisch unterschätzt würde.
+- **Ende unbekannt (rechts zensiert):** Die Phase dauert bis 2025 oder bis zu einem fehlenden Jahr. Die Kunstwiese bestand mindestens so lange. Das berücksichtigt die Kaplan-Meier-Schätzung.
 
 Die Dauer zählt die Jahre, in denen die Kunstwiese die Hauptkultur ist.
 
@@ -439,16 +727,24 @@ phasen$ende_beobachtet <- !is.na(phasen$nachher)
 
 data.frame(
   Phasen = c("Alle Kunstwiesenphasen", "Beginn bekannt", "Beginn und Ende bekannt",
-             "Beginn bekannt, Ende offen (zensiert)", "Beginn unbekannt"),
+             "Beginn bekannt, Ende offen (rechts zensiert)", "Beginn unbekannt (links zensiert)"),
   Anzahl = c(nrow(phasen), sum(phasen$beginn_bekannt),
              sum(phasen$beginn_bekannt & phasen$ende_beobachtet),
              sum(phasen$beginn_bekannt & !phasen$ende_beobachtet), sum(!phasen$beginn_bekannt))
-) |> knitr::kable(format.args = list(big.mark = "'"))
+) |> transform(Anteil = sprintf("%.1f %%", 100 * Anzahl / nrow(phasen))) |>
+  knitr::kable(format.args = list(big.mark = "'"))
 ```
 
-### 6.2 Wie lange besteht eine Kunstwiese?
+### 8.2 Wie lange besteht eine Kunstwiese?
 
-Kaplan-Meier-Schätzung über alle Phasen mit bekanntem Beginn. Die Kurve zeigt den Anteil der Kunstwiesen, die nach *t* Jahren noch bestehen. Da die Zeitreihe nur 9 Jahre umfasst, lassen sich Dauern über rund 7 Jahre nicht zuverlässig schätzen.
+**Kaplan-Meier-Schätzung** über alle Phasen mit bekanntem Beginn. Die Kurve zeigt den Anteil der Kunstwiesen, die nach *t* Jahren noch bestehen. Phasen, die 2025 noch andauern, zählen bis zu ihrem letzten Jahr als bestehend und fallen dann aus der Rechnung, ohne als beendet zu gelten.
+
+Die **durchschnittliche Dauer** wird auf zwei Arten angegeben:
+
+- **Median:** die Dauer, nach der die Hälfte der Kunstwiesen beendet ist (Kurve schneidet 50 %).
+- **Mittlere Dauer (restricted mean):** die Fläche unter der Kaplan-Meier-Kurve bis zur längsten beobachtbaren Dauer *τ*. Das ist der Mittelwert, wenn längere Phasen bei *τ* abgeschnitten werden. Er ist eine untere Grenze für den wahren Mittelwert.
+
+Da eine Phase mit bekanntem Beginn frühestens 2018 beginnt, sind höchstens 8 Jahre beobachtbar. Lange Dauern beruhen auf wenigen Phasen und sind unsicher.
 
 ```{r}
 #| fig-width: 8
@@ -456,9 +752,17 @@ Kaplan-Meier-Schätzung über alle Phasen mit bekanntem Beginn. Die Kurve zeigt 
 kw_bekannt <- phasen[phasen$beginn_bekannt, ]
 km <- survfit(Surv(dauer, ende_beobachtet) ~ 1, data = kw_bekannt)
 
+tau <- max(kw_bekannt$dauer)
+km_tab <- summary(km, rmean = tau)$table
+median_dauer <- km_tab[["median"]]
+mittel_dauer <- km_tab[["rmean"]]
+mittel_se <- km_tab[["se(rmean)"]]
+
+# Anteil noch bestehender Kunstwiesen nach t Jahren
+noch_bestehend <- function(t) summary(km, times = t, extend = TRUE)$surv
+
 km_kurve <- data.frame(dauer = c(0, km$time), bestehend = c(1, km$surv),
                        unten = c(1, km$lower), oben = c(1, km$upper))
-median_dauer <- summary(km)$table["median"]
 
 ggplot(km_kurve, aes(dauer, bestehend)) +
   geom_step(aes(y = unten), colour = "grey60", linetype = "dashed") +
@@ -468,12 +772,17 @@ ggplot(km_kurve, aes(dauer, bestehend)) +
   scale_x_continuous(breaks = 0:max(km$time)) +
   scale_y_continuous(labels = function(x) paste0(round(100 * x), " %"), limits = c(0, 1)) +
   labs(title = "Wie lange bleibt eine Kunstwiese bestehen?",
-       subtitle = sprintf("%s Kunstwiesenphasen mit bekanntem Beginn; Median: %s Jahre (gestrichelt: 95-%%-Vertrauensband)",
-                          tausender(nrow(kw_bekannt)), format(median_dauer)),
+       subtitle = sprintf("%s Kunstwiesenphasen mit bekanntem Beginn; Median: %s Jahre, Mittel: %.1f Jahre (gestrichelt: 95-%%-Vertrauensband)",
+                          tausender(nrow(kw_bekannt)), format(median_dauer), mittel_dauer),
        x = "Jahre seit Beginn der Kunstwiese", y = "noch bestehend") +
   thema
 
-summary(km)$table
+data.frame(
+  Kennzahl = c("Phasen mit bekanntem Beginn", "davon beendet", "Median (Jahre)",
+               sprintf("Mittlere Dauer bis %d Jahre (Jahre)", tau), "Standardfehler Mittel"),
+  Wert = c(tausender(nrow(kw_bekannt)), tausender(sum(kw_bekannt$ende_beobachtet)),
+           format(median_dauer), sprintf("%.2f", mittel_dauer), sprintf("%.2f", mittel_se))
+) |> knitr::kable()
 ```
 
 Anteil der Kunstwiesen, die nach *t* Jahren noch bestehen:
@@ -485,27 +794,86 @@ data.frame(Jahre = s$time, `Noch bestehend` = sprintf("%.0f %%", 100 * s$surv),
   knitr::kable(format.args = list(big.mark = "'"))
 ```
 
-Beobachtete Dauer der Phasen mit unbekanntem Beginn. Diese Kunstwiesen bestanden mindestens so lange:
+Beobachtete Dauer der Phasen mit unbekanntem Beginn. Diese Kunstwiesen bestanden mindestens so lange. Viele davon sind Kunstwiesen, die schon vor Beginn der Zeitreihe angelegt wurden:
 
 ```{r}
 table(`Dauer (mindestens)` = phasen$dauer[!phasen$beginn_bekannt],
       `Ende beobachtet` = phasen$ende_beobachtet[!phasen$beginn_bekannt])
 ```
 
-### 6.3 Was folgt auf die Kunstwiese?
+### 8.3 Was steht vor der Kunstwiese, was folgt danach?
 
-Folgenutzung der Phasen mit beobachtetem Ende, nach Dauer der Kunstwiese. Ein Wechsel zu Dauergrünland nach mehreren Jahren kann auch eine administrative Umteilung einer älteren Kunstwiese sein, ohne Änderung auf dem Feld.
+- **Vorkultur:** Phasen mit bekanntem Beginn.
+- **Folgenutzung:** Phasen mit beobachtetem Ende, auch solche mit unbekanntem Beginn.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+beendet <- phasen[phasen$ende_beobachtet, ]
+
+umfeld <- rbind(
+  data.frame(seite = "Davor (Vorkultur)", gruppe = kw_bekannt$vorher),
+  data.frame(seite = "Danach (Folgenutzung)", gruppe = beendet$nachher)
+)
+umfeld <- as.data.frame(table(seite = factor(umfeld$seite, unique(umfeld$seite)),
+                              gruppe = factor(umfeld$gruppe, stufen)))
+umfeld$anteil <- umfeld$Freq / ave(umfeld$Freq, umfeld$seite, FUN = sum)
+umfeld <- umfeld[umfeld$Freq > 0, ]
+n_seite <- tapply(umfeld$Freq, umfeld$seite, sum)
+
+ggplot(umfeld, aes(anteil, gruppe, fill = gruppe)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
+  facet_wrap(~seite, labeller = as_labeller(function(x) sprintf("%s, n = %s", x, trimws(tausender(n_seite[x]))))) +
+  scale_fill_manual(values = farben, guide = "none") +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(labels = function(x) paste0(round(100 * x), " %"),
+                     expand = expansion(mult = c(0, 0.2))) +
+  labs(title = "Kulturen vor und nach der Kunstwiese", x = "Anteil der Kunstwiesenphasen", y = NULL) +
+  thema + theme(panel.grid.major.y = element_blank())
+```
+
+```{r}
+vor_tab <- sort(table(kw_bekannt$vorher), decreasing = TRUE)
+nach_tab <- sort(table(beendet$nachher), decreasing = TRUE)
+anteil_vor <- prop.table(vor_tab)
+anteil_nach <- prop.table(nach_tab)
+
+zeilen_vn <- union(names(vor_tab), names(nach_tab))
+data.frame(
+  Kulturgruppe = zeilen_vn,
+  `Davor: Phasen` = as.integer(vor_tab[zeilen_vn]),
+  `Davor: Anteil` = sprintf("%.1f %%", 100 * as.numeric(anteil_vor[zeilen_vn])),
+  `Danach: Phasen` = as.integer(nach_tab[zeilen_vn]),
+  `Danach: Anteil` = sprintf("%.1f %%", 100 * as.numeric(anteil_nach[zeilen_vn])),
+  check.names = FALSE
+) |> knitr::kable(format.args = list(big.mark = "'"))
+```
+
+**Vorkultur und Folgenutzung zusammen.** Häufigste Kombinationen bei Phasen, deren Beginn und Ende beobachtet sind:
+
+```{r}
+komplett <- phasen[phasen$beginn_bekannt & phasen$ende_beobachtet, ]
+kombi <- sort(table(paste(komplett$vorher, "→ Kunstwiese →", komplett$nachher)), decreasing = TRUE)
+top_kombi <- head(kombi, 10)
+data.frame(Abfolge = names(top_kombi), Phasen = as.integer(top_kombi),
+           Anteil = sprintf("%.1f %%", 100 * as.integer(top_kombi) / nrow(komplett))) |>
+  knitr::kable(format.args = list(big.mark = "'"))
+```
+
+### 8.4 Folgenutzung nach Dauer der Kunstwiese
+
+Ob eine Kunstwiese in die Ackerfruchtfolge zurückkehrt oder als Dauergrünland weitergeführt wird, hängt von ihrer Dauer ab. Ein Wechsel zu Dauergrünland nach mehreren Jahren kann auch eine administrative Umteilung einer älteren Kunstwiese sein, ohne Änderung auf dem Feld.
 
 ```{r}
 #| fig-width: 9
 #| fig-height: 5
-beendet <- phasen[phasen$ende_beobachtet, ]
 beendet$dauer_klasse <- factor(ifelse(beendet$dauer >= 6, "6+", beendet$dauer), c(1:5, "6+"))
-beendet$nachher <- factor(beendet$nachher, stufen)
 
-folge <- as.data.frame(table(dauer = beendet$dauer_klasse, nachher = beendet$nachher))
+folge <- as.data.frame(table(dauer = beendet$dauer_klasse, nachher = factor(beendet$nachher, stufen)))
 folge <- folge[folge$Freq > 0, ]
 n_dauer <- table(beendet$dauer_klasse)
+n_dauer <- n_dauer[n_dauer > 0]
 
 ggplot(folge, aes(dauer, Freq, fill = nachher)) +
   geom_col(position = position_fill(reverse = TRUE), width = 0.7) +
@@ -519,26 +887,64 @@ ggplot(folge, aes(dauer, Freq, fill = nachher)) +
   thema + theme(panel.grid.major.x = element_blank())
 ```
 
-Und was steht vor der Kunstwiese?
+Dauer der abgeschlossenen Phasen (Beginn und Ende beobachtet) nach Folgenutzung, zusammengefasst zu Fruchtfolgefläche, Dauergrünland und anderer Nutzung. Weil nur abgeschlossene Phasen zählen, sind diese Dauern kürzer als die Kaplan-Meier-Schätzung in Abschnitt 8.2: Lange Kunstwiesen enden seltener innerhalb der Beobachtungszeit.
 
 ```{r}
-vorher <- sort(table(kw_bekannt$vorher), decreasing = TRUE)
-data.frame(Vorkultur = names(vorher), Phasen = as.integer(vorher),
-           Anteil = sprintf("%.1f %%", 100 * as.integer(vorher) / sum(vorher))) |>
-  knitr::kable(format.args = list(big.mark = "'"))
+komplett$folge3 <- factor(unname(klasse3[komplett$nachher]), stufen3)
+data.frame(
+  Folgenutzung = levels(komplett$folge3),
+  Phasen = as.integer(table(komplett$folge3)),
+  `Mittlere Dauer (Jahre)` = as.numeric(tapply(komplett$dauer, komplett$folge3, mean)),
+  `Median (Jahre)` = as.numeric(tapply(komplett$dauer, komplett$folge3, median)),
+  check.names = FALSE
+) |> knitr::kable(digits = 1, format.args = list(big.mark = "'"))
 ```
 
 ------------------------------------------------------------------------
 
-## 7. Speichern
+## 9. Antwort auf FF-AG-1b
 
-- Layer `fruchtfolgetypen`: die ausgewählten Punkte mit ihrem Fruchtfolgetyp und der Distanz zum Medoid (für Karten in QGIS).
+```{r}
+#| echo: false
+fmt_anteil <- function(x) sprintf("%.0f %%", 100 * x)
+top_vor <- head(anteil_vor, 3)
+top_nach <- head(anteil_nach, 3)
+nach3 <- prop.table(table(factor(unname(klasse3[beendet$nachher]), stufen3)))
+liste <- function(a) paste(sprintf("%s (%s)", names(a), fmt_anteil(as.numeric(a))), collapse = ", ")
+anteil_dg <- function(sel) mean(beendet$nachher[sel] == "Dauergrünland")
+dg_kurz <- anteil_dg(beendet$dauer <= 2)
+dg_lang <- anteil_dg(beendet$dauer >= 5)
+```
+
+**Wie lange bleiben temporäre Kunstwiesen durchschnittlich in einer Fruchtfolge bestehen und welche Kulturen treten davor und danach auf?**
+
+**Dauer.** Ausgewertet sind `r tausender(nrow(kw_bekannt))` Kunstwiesenphasen, deren Beginn zwischen 2018 und 2025 beobachtet ist (Abschnitt 8.2). Eine temporäre Kunstwiese besteht im Median `r format(median_dauer)` Jahre. Die mittlere Dauer beträgt mindestens `r sprintf("%.1f", mittel_dauer)` Jahre (restricted mean bis `r tau` Jahre). Nach einem Jahr bestehen noch `r fmt_anteil(noch_bestehend(1))` der Kunstwiesen, nach zwei Jahren `r fmt_anteil(noch_bestehend(2))`, nach drei Jahren `r fmt_anteil(noch_bestehend(3))` und nach fünf Jahren `r fmt_anteil(noch_bestehend(5))`. Die meisten temporären Kunstwiesen bleiben also nur ein bis drei Jahre in der Fruchtfolge; ein kleiner Teil wird deutlich länger genutzt.
+
+**Davor.** Die häufigsten Vorkulturen sind `r liste(top_vor)` (Abschnitt 8.3). Die Kunstwiese wird also meist nach einer Ackerkultur angesät.
+
+**Danach.** Die häufigsten Folgenutzungen sind `r liste(top_nach)`. Zusammengefasst kehren `r fmt_anteil(nach3[["Fruchtfolgefläche"]])` der beendeten Kunstwiesen in eine Ackerkultur zurück, `r fmt_anteil(nach3[["Dauergrünland"]])` gehen in Dauergrünland über und `r sprintf("%.1f %%", 100 * nach3[["Andere Nutzung"]])` in eine andere Nutzung. Die häufigste vollständige Abfolge ist `r names(kombi)[1]` (`r sprintf("%.1f %%", 100 * kombi[[1]] / nrow(komplett))` der abgeschlossenen Phasen). Je länger eine Kunstwiese besteht, desto häufiger folgt Dauergrünland statt einer Ackerkultur: nach höchstens zwei Jahren in `r fmt_anteil(dg_kurz)` der Fälle, nach fünf und mehr Jahren in `r fmt_anteil(dg_lang)` (Abschnitt 8.4).
+
+**Grenzen.**
+
+- **Kurze Zeitreihe:** Mit höchstens 8 beobachtbaren Jahren ist die mittlere Dauer eine untere Grenze. Kunstwiesen, die vor 2017 angesät wurden, haben einen unbekannten Beginn und fehlen in der Dauerschätzung (`r tausender(sum(!phasen$beginn_bekannt))` Phasen).
+- **Übergangsphase 2017–2018:** Je nach Gemeinde beginnt die Zeitreihe später. Für diese Gemeinden sind noch weniger Jahre beobachtbar.
+- **Administrative Umteilungen:** Ein Wechsel von Kunstwiese zu Dauergrünland kann eine Umteilung ohne Änderung auf dem Feld sein. Dann ist die Kunstwiese nicht beendet, sondern wird unter anderem Namen weitergeführt.
+- **Hauptkultur:** Gezählt wird nur die Hauptkultur pro Jahr. Kurze Zwischenbegrünungen oder eine Kunstwiese, die im Herbst nach der Ernte angesät wird, erscheinen erst im Folgejahr.
+
+------------------------------------------------------------------------
+
+## 10. Speichern
+
+- Layer `fruchtfolgetypen`: die ausgewählten Punkte mit ihrem Fruchtfolgetyp, den Kulturanteilen der Regeln und der Sequenz.
 - Layer `kunstwiese_phasen`: alle Kunstwiesenphasen als Tabelle.
 
 ```{r}
+anteile_spalten <- round(anteile, 3)
+colnames(anteile_spalten) <- c("anteil_kunstwiese", "anteil_gemuese", "anteil_hackfrucht",
+                               "anteil_raps_leg", "anteil_getreide_mais", "anteil_nicht_ff")
 typen_punkte <- st_sf(
   data.frame(RELI = reli, typ_nr = typ_nr, typ = as.character(typ),
-             distanz_medoid = round(distanz_medoid[cbind(seq_along(typ_nr), order(-groesse)[typ_nr])], 3),
+             anteile_spalten,
              jahre_fruchtfolge = n_ff[auswahl],
              verlauf = apply(z, 1, function(x) paste(x[!is.na(x)], collapse = " → "))),
   geometry = st_geometry(punkte)[auswahl]
