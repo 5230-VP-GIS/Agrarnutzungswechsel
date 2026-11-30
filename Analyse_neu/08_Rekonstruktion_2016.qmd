@@ -38,14 +38,14 @@ library(dplyr)
 library(tidyr)
 library(ggplot2)
 
-pfad_punkte <- file.path("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
+pfad_punkte <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- file.path("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
-pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
-pfad_matrizen <- file.path("Analyse", "Uebergangsmatrizen")
-pfad_modell <- file.path("Analyse", "08_Markov_Funktionen.R")
-pfad_ausgabe <- file.path("Analyse", "Rekonstruktion_2016")
-pfad_visualisierung <- file.path("Visualisierungen", "Rekonstruktion_2016")
+pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
+pfad_modell <- here::here("Analyse", "06_Markov_Funktionen.R")
+pfad_ausgabe <- here::here("Analyse", "Rekonstruktion_2016")
+pfad_visualisierung <- here::here("Visualisierungen", "Rekonstruktion_2016")
 ```
 
 ## 1. Punkte und Modell einlesen
@@ -53,7 +53,7 @@ pfad_visualisierung <- file.path("Visualisierungen", "Rekonstruktion_2016")
 Wie in 05 werden Ackerflächen einschliesslich Brachen, Kunstwiesen und Dauergrünland berücksichtigt. Eine beobachtete Kulturgruppe von 2017 ist Voraussetzung für die Aufnahme in die Rekonstruktion.
 
 ```{r}
-matrix_rueckwaerts <- readRDS(file.path(pfad_matrizen, "Matrix_rueckwaerts.rds"))
+matrix_rueckwaerts <- readRDS(here::here(pfad_matrizen, "Matrix_rueckwaerts.rds"))
 source(pfad_modell, encoding = "UTF-8", local = TRUE)
 stopifnot(any(!grepl("^[0-9]+$", rownames(matrix_rueckwaerts))))
 
@@ -428,7 +428,7 @@ dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
 # Rekonstruktion als GeoPackage speichern
 st_write(
   rekonstruktion_2016,
-  file.path(pfad_ausgabe, "Rekonstruktion_2016.gpkg"),
+  here::here(pfad_ausgabe, "Rekonstruktion_2016.gpkg"),
   layer = "Rekonstruktion_2016",
   delete_layer = TRUE,
   quiet = TRUE)
@@ -436,83 +436,83 @@ st_write(
 # Vollständige Attributtabelle ohne Geometrie
 write.csv2(
   st_drop_geometry(rekonstruktion_2016),
-  file.path(pfad_ausgabe, "Rekonstruktion_2016.csv"),
+  here::here(pfad_ausgabe, "Rekonstruktion_2016.csv"),
   row.names = FALSE)
 
 # Häufigkeit der prognostizierten Kulturgruppen
 write.csv2(
   haeufigkeit_2016,
-  file.path(pfad_ausgabe, "Haeufigkeit_Kulturgruppen.csv"),
+  here::here(pfad_ausgabe, "Haeufigkeit_Kulturgruppen.csv"),
   row.names = FALSE)
 
 # Häufigkeit der prognostizierten Nutzungsgruppen
 write.csv2(
   haeufigkeit_gruppen_2016,
-  file.path(pfad_ausgabe, "Haeufigkeit_Nutzungsgruppen.csv"),
+  here::here(pfad_ausgabe, "Haeufigkeit_Nutzungsgruppen.csv"),
   row.names = FALSE)
 
 # Verteilung der Top-1-Wahrscheinlichkeiten
 write.csv2(
   wahrscheinlichkeiten_2016,
-  file.path(pfad_ausgabe, "Prognosewahrscheinlichkeiten.csv"),
+  here::here(pfad_ausgabe, "Prognosewahrscheinlichkeiten.csv"),
   row.names = FALSE)
 
 # Vollständige Rekonstruktion inklusive Geometrie
 saveRDS(
   rekonstruktion_2016,
-  file.path(pfad_ausgabe, "Rekonstruktion_2016.rds"))
+  here::here(pfad_ausgabe, "Rekonstruktion_2016.rds"))
 
 # Top-3-Prognosen pro Kulturgruppe
 saveRDS(
   prognosen_2016,
-  file.path(pfad_ausgabe, "Top3_Prognosen.rds"))
+  here::here(pfad_ausgabe, "Top3_Prognosen.rds"))
 
 # Wahrscheinlichkeiten der Nutzungsgruppen
 saveRDS(
   prognosen_gruppen_2016,
-  file.path(pfad_ausgabe, "Nutzungsgruppen_Wahrscheinlichkeiten.rds"))
+  here::here(pfad_ausgabe, "Nutzungsgruppen_Wahrscheinlichkeiten.rds"))
 
 # Visualisierunge speichern
 dir.create(pfad_visualisierung, recursive = TRUE, showWarnings = FALSE)
 
 # Häufigkeit der Kulturgruppen
 ggsave(
-  file.path(pfad_visualisierung, "Kulturgruppen_2016.png"),
+  here::here(pfad_visualisierung, "Kulturgruppen_2016.png"),
   plot = plot_kulturgruppen_2016,
   width = 25, height = 18,
   units = "cm", dpi = 300, bg = "white")
 
 # Häufigkeit der Nutzungsgruppen
 ggsave(
-  file.path(pfad_visualisierung, "Nutzungsgruppen_2016.png"),
+  here::here(pfad_visualisierung, "Nutzungsgruppen_2016.png"),
   plot = plot_nutzungsgruppen_2016,
   width = 20, height = 15,
   units = "cm", dpi = 300, bg = "white")
 
 # Verteilung der Prognosewahrscheinlichkeiten
 ggsave(
-  file.path(pfad_visualisierung, "Prognosewahrscheinlichkeiten.png"),
+  here::here(pfad_visualisierung, "Prognosewahrscheinlichkeiten.png"),
   plot = plot_wahrscheinlichkeit_2016,
   width = 25, height = 15,
   units = "cm", dpi = 300, bg = "white")
 
 # Karte der Nutzungsgruppen
 ggsave(
-  file.path(pfad_visualisierung, "Karte_Nutzungsgruppen_2016.png"),
+  here::here(pfad_visualisierung, "Karte_Nutzungsgruppen_2016.png"),
   plot = plot_karte_gruppen,
   width = 25, height = 22,
   units = "cm", dpi = 300, bg = "white")
 
 # Karte der Prognoseunsicherheit
 ggsave(
-  file.path(pfad_visualisierung, "Karte_Entropie_2016.png"),
+  here::here(pfad_visualisierung, "Karte_Entropie_2016.png"),
   plot = plot_karte_entropie,
   width = 25, height = 22,
   units = "cm", dpi = 300, bg = "white")
 
 # Gespeichertes GeoPackage erneut einlesen
 kontrolle <- st_read(
-  file.path(pfad_ausgabe, "Rekonstruktion_2016.gpkg"),
+  here::here(pfad_ausgabe, "Rekonstruktion_2016.gpkg"),
   quiet = TRUE)
 
 # Anzahl Punkte kontrollieren
@@ -523,6 +523,6 @@ stopifnot(!anyDuplicated(kontrolle$RELI))
 
 cat("Rekonstruktion 2016 erfolgreich gespeichert.")
 
-ggsave(file.path(pfad_visualisierung, "Karte_Kulturgruppen_2016.png"), plot_karte_kulturgruppen,
+ggsave(here::here(pfad_visualisierung, "Karte_Kulturgruppen_2016.png"), plot_karte_kulturgruppen,
        width = 25, height = 22, units = "cm", dpi = 300, bg = "white")
 ```

@@ -64,9 +64,11 @@ suppressPackageStartupMessages(suppressWarnings(library(sf)))
 
 suppressMessages(sf_use_s2(FALSE)) # Koordinaten in LV95, planare Geometrie
 
-pfad_areal   <- file.path("data", "Arealstatistik_gesamt_2056.gpkg")   # Datenaufbereitung Schritt 1
-pfad_nutzung <- file.path("data", "Nutzungsflaechen_NWS_2056.gpkg")    # Datenaufbereitung Schritt 2
+pfad_areal   <- here::here("data", "Arealstatistik_gesamt_2056.gpkg")   # Datenaufbereitung Schritt 1
+pfad_nutzung <- here::here("data", "Nutzungsflaechen_NWS_2056.gpkg")    # Datenaufbereitung Schritt 2
 layer_nutzung <- "2025"
+pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+pfad_ausgabe <- here::here("Analyse", "Agrarflaeche_Kantone")
 pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
 
 kantone      <- c("Basel-Landschaft" = 13, "Basel-Stadt" = 12, "Solothurn" = 11)
