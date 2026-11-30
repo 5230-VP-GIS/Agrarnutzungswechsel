@@ -1,5 +1,5 @@
 ---
-title: "Räumliche Abdeckung: Agrarfläche nach Arealstatistik und Nutzungsflächen (BL, BS, SO)"
+title: "Räumliche Abdeckung: Agrarfläche nach Arealstatistik und Nutzungsflächen (Nordwestschweiz)"
 lang: de
 format:
   html:
@@ -16,23 +16,29 @@ knitr:
     root.dir: ".."
 ---
 
-Dieses Dokument vergleicht die landwirtschaftlich genutzte Fläche (ohne Wald) im Untersuchungsgebiet **Basel-Landschaft, Basel-Stadt und Solothurn** nach zwei Quellen:
+**Fragestellung:** Erkennt die Arealstatistik die landwirtschaftlichen Nutzungsflächen? Die Nutzungsflächen dienen dabei als Referenz (Ground Truth). Geprüft wird, ob die Arealstatistik die Agrarfläche (ohne Wald) im richtigen Umfang erfasst.
+
+Verglichen werden zwei Quellen:
 
 1.  **Arealstatistik**: Stichprobe mit einem Punkt pro Hektare.
-2.  **Landwirtschaftliche Nutzungsflächen** der Direktzahlungen: Vollerhebung als Polygone.
+2.  **Landwirtschaftliche Nutzungsflächen** der Direktzahlungen: Vollerhebung als Polygone (Referenz).
 
-Die drei Kantone werden als ein Gebiet ausgewertet und nicht separat ausgewiesen.
+**Warum die Nordwestschweiz?** In der Nordwestschweiz (NWS), bestehend aus den Kantonen Basel-Landschaft, Basel-Stadt und Solothurn, liegen beide Quellen fast zum gleichen Zeitpunkt vor: Arealstatistik Flugjahr 2024, Nutzungsflächen 2025. Bei nur einem Jahr Unterschied ist davon auszugehen, dass sich die tatsächliche Nutzung kaum verändert hat. Unterschiede zwischen den Quellen gehen deshalb vor allem auf die Erfassung durch die Arealstatistik zurück (Stichprobe, Klassierung, Abgrenzung) und nicht auf echte Nutzungsänderungen.
+
+Im Kanton Zürich stimmen die Zeitpunkte zwar genau überein. Die Nutzungsflächen von Zürich waren in diesem Zeitraum jedoch noch im Aufbau, weshalb eine Überprüfung dort nicht möglich ist.
+
+Die drei Kantone werden als ein Gebiet ausgewertet und nicht separat ausgewiesen. Alle Ergebnisse beziehen sich auf die NWS als Ganzes.
 
 **Eingabe**
 
 - `data/Arealstatistik_gesamt_2056.gpkg` (aus der Datenaufbereitung, Schritt 1): aktueller Stand `ASakt_4` / `ASakt_17`. Im Gebiet stammen alle Punkte aus der Erhebung 2020/25 mit Flugjahr 2024 (wird geprüft). Ein Punkt entspricht 1 ha.
-- `data/Nutzungsflaechen_NWS_2056.gpkg` (aus der Datenaufbereitung, Schritt 2): Nutzungsflächen im Gebiet BL/BS/SO, Bezugsjahr 2025 (Flächen von JU-Betrieben 2026). Enthält auch Flächen von Betrieben aus anderen Kantonen, die im Gebiet liegen. Eine Fläche ist enthalten, wenn ihr innerer Punkt im Gebiet liegt.
+- `data/Nutzungsflaechen_NWS_2056.gpkg` (aus der Datenaufbereitung, Schritt 2): Nutzungsflächen in der NWS, Bezugsjahr 2025 (Flächen von JU-Betrieben 2026). Enthält auch Flächen von Betrieben aus anderen Kantonen, die im Gebiet liegen. Eine Fläche ist enthalten, wenn ihr innerer Punkt im Gebiet liegt.
 - `data/swissBOUNDARIES3D_1_5_LV95_LN02.gpkg`: Kantonsgrenzen, zum Gebiet vereinigt.
 
 **Abgrenzung «Agrarfläche ohne Wald»**
 
 | Quelle | Abgrenzung |
-|--------------------|----------------------------------------------------|
+|-----------------------|-------------------------------------------------|
 | Arealstatistik | Hauptbereich `AS_4 = 2` (Landwirtschaftsflächen), also `AS_17 = 6–9` (Obst-, Reb- und Gartenbau, Ackerland, Naturwiesen/Heimweiden, Alpwirtschaft). Wald und Gehölze (`AS_4 = 3`) sind ausgeschlossen. |
 | Nutzungsflächen | Nur Hauptnutzungen (`ist_ueberlagernd = FALSE`); überlagernde Elemente wie Hochstamm-Feldobstbäume würden doppelt gezählt. Wald (`blw_nr 901`) wird ausgeschlossen. Als Agrarfläche zählt **LN + Sömmerung**. |
 | Punkte auf Agrarflächen | Arealstatistik-Punkte (alle Hauptbereiche), die in einer Agrarfläche der Nutzungsflächen liegen, je Punkt 1 ha, aufgeschlüsselt nach Hauptbereich `AS_4`. |
@@ -47,39 +53,38 @@ LN + Sömmerung entspricht inhaltlich am ehesten dem Hauptbereich Landwirtschaft
 
 Die Nutzungsflächen werden mit der Gebietsgrenze verschnitten; Flächen ausserhalb des Gebiets fallen weg. Einzelne Flächen überlappen sich (z. B. grenznahe Flächen, die von zwei Kantonen erfasst sind). Damit nichts doppelt zählt, wird pro Kategorie die vereinigte Fläche (`st_union`) gemessen.
 
-**Ausgabe** (Ordner `Analyse/Agrarflaeche_Kantone/`)
-
-- `Agrarflaeche_BL_BS_SO.csv`
-- `Nutzungsflaechen_Kategorien_BL_BS_SO.csv`
-- `Signifikanztest_BL_BS_SO.csv`
-
-Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
+Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Projektordner (`root.dir: ".."`).
 
 ------------------------------------------------------------------------
 
 ## 0. Setup
 
 ```{r}
-library(sf)
+suppressPackageStartupMessages(suppressWarnings(library(sf)))
 
-sf_use_s2(FALSE) # Koordinaten in LV95, planare Geometrie
+suppressMessages(sf_use_s2(FALSE)) # Koordinaten in LV95, planare Geometrie
 
 pfad_areal   <- file.path("data", "Arealstatistik_gesamt_2056.gpkg")   # Datenaufbereitung Schritt 1
 pfad_nutzung <- file.path("data", "Nutzungsflaechen_NWS_2056.gpkg")    # Datenaufbereitung Schritt 2
 layer_nutzung <- "2025"
 pfad_grenzen <- file.path("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
-pfad_ausgabe <- file.path("Analyse", "Agrarflaeche_Kantone")
 
 kantone      <- c("Basel-Landschaft" = 13, "Basel-Stadt" = 12, "Solothurn" = 11)
 jahr_areal   <- 2024
 jahr_nutzung <- 2025 # Flächen von JU-Betrieben: 2026
 
-dir.create(pfad_ausgabe, recursive = TRUE, showWarnings = FALSE)
+# Einheitliche Darstellung der Ergebnisse
+ha      <- function(x) format(round(x), big.mark = "'", scientific = FALSE, trim = TRUE)
+prozent <- function(x) sprintf("%.1f %%", 100 * x)
+tabelle <- function(df, caption) {
+  knitr::kable(df, caption = caption, row.names = FALSE,
+    align = c("l", rep("r", ncol(df) - 1)))
+}
 ```
 
 ### Untersuchungsgebiet
 
-Die drei Kantone werden zu einem Gebiet vereinigt.
+Die drei Kantone werden zum Gebiet Nordwestschweiz (NWS) vereinigt.
 
 ```{r}
 kt <- st_read(
@@ -94,14 +99,22 @@ stopifnot(setequal(kt$kantonsnummer, kantone))
 gebiet <- st_union(st_geometry(st_zm(kt)))
 gebietsflaeche_ha <- as.numeric(st_area(gebiet)) / 1e4
 
-cat(sprintf("Gebietsfläche BL, BS, SO: %s ha\n", format(round(gebietsflaeche_ha), big.mark = "'")))
+kt_ha <- as.numeric(st_area(kt)) / 1e4
+tabelle(
+  data.frame(
+    Gebiet = c(names(kantone)[match(kt$kantonsnummer, kantone)], "NWS"),
+    Flaeche = ha(c(kt_ha, gebietsflaeche_ha)),
+    Anteil = prozent(c(kt_ha, gebietsflaeche_ha) / gebietsflaeche_ha)
+  ) |> setNames(c("Gebiet", "Fläche (ha)", "Anteil NWS")),
+  "Untersuchungsgebiet Nordwestschweiz"
+)
 ```
 
 ------------------------------------------------------------------------
 
 ## 1. Arealstatistik
 
-Es werden nur die Punkte im Gebiet gelesen (Vorfilter über die Bounding Box, danach exakt über die Gebietsgrenze). Geprüft wird, dass alle Punkte aus dem Flugjahr `r jahr_areal` stammen.
+Es werden nur die Punkte im Gebiet gelesen (Vorfilter über die Bounding Box, danach exakt über die Gebietsgrenze). Geprüft wird, dass alle Punkte aus dem Flugjahr `r jahr_areal` stammen und auf dem 100-m-Raster liegen. Jeder Punkt steht damit für eine Fläche von 100 m × 100 m = 1 ha.
 
 ```{r}
 punkte <- st_read(
@@ -113,11 +126,21 @@ punkte <- st_read(
 stopifnot(st_crs(punkte) == st_crs(gebiet), !anyDuplicated(punkte$RELI))
 punkte <- punkte[lengths(st_intersects(punkte, gebiet)) > 0, ]
 
-cat("Arealstatistik: Punkte im Gebiet nach Flugjahr\n")
-print(table(punkte$FJakt))
 if (any(punkte$FJakt != jahr_areal)) {
   warning(sprintf("Nicht alle Punkte stammen aus dem Flugjahr %d.", jahr_areal))
 }
+
+# Kontrolle: Punkte liegen auf einem 100-m-Raster, ein Punkt entspricht 1 ha
+xy <- st_coordinates(punkte)
+stopifnot(all(xy %% 100 == 0))
+
+fj <- table(punkte$FJakt)
+tabelle(
+  data.frame(
+    names(fj), ha(as.numeric(fj)), ha(as.numeric(fj) * 1), prozent(as.numeric(fj) / nrow(punkte))
+  ) |> setNames(c("Flugjahr", "Punkte", "Fläche (ha)", "Anteil")),
+  "Arealstatistik: Punkte in der NWS nach Flugjahr (1 Punkt = 1 ha)"
+)
 ```
 
 ### Landwirtschaftsflächen nach Klasse
@@ -139,7 +162,15 @@ for (k in names(klassen_17)) {
 # Kontrolle: AS_17 = 6–9 entspricht genau AS_4 = 2
 stopifnot(areal$areal_landwirtschaft_ha == sum(unlist(areal[paste0("areal_", klassen_17, "_ha")])))
 
-str(areal)
+areal_klassen <- unlist(areal[paste0("areal_", klassen_17, "_ha")])
+tabelle(
+  data.frame(
+    c(paste0(names(klassen_17), " ", klassen_17), "Total Landwirtschaft (AS_4 = 2)"),
+    ha(c(areal_klassen, areal$areal_landwirtschaft_ha)),
+    prozent(c(areal_klassen, areal$areal_landwirtschaft_ha) / areal$punkte_total)
+  ) |> setNames(c("Klasse AS_17", "Fläche (ha)", "Anteil NWS")),
+  sprintf("Arealstatistik: Landwirtschaftsflächen nach Klasse (%s Punkte total)", ha(areal$punkte_total))
+)
 ```
 
 ------------------------------------------------------------------------
@@ -154,8 +185,12 @@ str(areal)
 nutzung <- st_read(pfad_nutzung, layer = layer_nutzung, quiet = TRUE)
 stopifnot(st_crs(nutzung) == st_crs(gebiet), !anyDuplicated(nutzung$gis_nr))
 
-cat("Nutzungsflächen nach Überlagerung:\n")
-print(table(ueberlagernd = nutzung$ist_ueberlagernd))
+ueb <- table(factor(nutzung$ist_ueberlagernd, c(FALSE, TRUE)))
+tabelle(
+  data.frame(c("Hauptnutzung", "überlagerndes Element"), ha(as.numeric(ueb))) |>
+    setNames(c("Art", "Anzahl Flächen")),
+  "Nutzungsflächen nach Überlagerung (überlagernde Elemente werden entfernt)"
+)
 
 nutzung <- nutzung[!nutzung$ist_ueberlagernd, ]
 code <- as.integer(nutzung$blw_nr)
@@ -173,6 +208,7 @@ nutzung <- st_make_valid(nutzung)
 Pro Kategorie wird sowohl die einfache Summe als auch die vereinigte Fläche gemessen. Die Differenz zeigt, wie viel Fläche doppelt erfasst ist.
 
 ```{r}
+st_agr(nutzung) <- "constant" # Kategorie gilt für die ganze Fläche, auch nach dem Verschneiden
 schnitt <- st_intersection(nutzung[, "kategorie"], gebiet)
 kategorien <- c("LN", "Sömmerung", "übrige ausserhalb LN", "Wald")
 nutzung_ha <- data.frame(kategorie = kategorien, summe_ha = NA_real_, flaeche_ha = NA_real_)
@@ -183,10 +219,12 @@ for (i in seq_along(kategorien)) {
 }
 nutzung_ha$doppelt_erfasst_ha <- nutzung_ha$summe_ha - nutzung_ha$flaeche_ha
 
-knitr::kable(
-  nutzung_ha, digits = 1,
-  col.names = c("Kategorie", "Summe (ha)", "Vereinigt (ha)", "Doppelt erfasst (ha)"),
-  caption = "Nutzungsflächen im Gebiet nach Kategorie"
+tabelle(
+  data.frame(
+    nutzung_ha$kategorie, ha(nutzung_ha$summe_ha), ha(nutzung_ha$flaeche_ha),
+    ha(nutzung_ha$doppelt_erfasst_ha), prozent(nutzung_ha$flaeche_ha / gebietsflaeche_ha)
+  ) |> setNames(c("Kategorie", "Summe (ha)", "Vereinigt (ha)", "Doppelt erfasst (ha)", "Anteil NWS")),
+  "Nutzungsflächen in der NWS nach Kategorie"
 )
 ```
 
@@ -194,7 +232,7 @@ knitr::kable(
 
 ## 3. Arealstatistik-Punkte auf Agrarflächen
 
-Alle Arealstatistik-Punkte, die in einer Agrarfläche (LN + Sömmerung) liegen, aufgeschlüsselt nach ihrem Hauptbereich `AS_4`. So wird sichtbar, wie die Arealstatistik die Flächen klassiert, die nach den Nutzungsflächen landwirtschaftlich sind.
+Alle Arealstatistik-Punkte, die in einer Agrarfläche (LN + Sömmerung) liegen, aufgeschlüsselt nach ihrem Hauptbereich `AS_4`. Der Anteil im Hauptbereich Landwirtschaft zeigt, wie viel der Referenzfläche die Arealstatistik als Landwirtschaft erkennt. Punkte in anderen Hauptbereichen sind Agrarflächen, die die Arealstatistik anders klassiert (z. B. als Wald/Gehölze oder Siedlung).
 
 ```{r}
 agrar <- nutzung[nutzung$kategorie %in% c("LN", "Sömmerung"), ]
@@ -212,8 +250,123 @@ for (k in names(hauptbereiche)) {
 stopifnot(punkte_agrar$punkte_agrarflaeche_ha ==
   sum(unlist(punkte_agrar[paste0("punkte_agrarflaeche_AS_", hauptbereiche, "_ha")])))
 
-cat("Arealstatistik-Punkte auf Agrarflächen nach Hauptbereich AS_4:\n")
-print(table(AS_4 = factor(auf_agrar$ASakt_4, names(hauptbereiche), hauptbereiche)))
+hb <- unlist(punkte_agrar[paste0("punkte_agrarflaeche_AS_", hauptbereiche, "_ha")])
+tabelle(
+  data.frame(
+    c(paste0(names(hauptbereiche), " ", sub("Wald_Gehoelze", "Wald, Gehölze", hauptbereiche)), "Total"),
+    ha(c(hb, punkte_agrar$punkte_agrarflaeche_ha)),
+    prozent(c(hb, punkte_agrar$punkte_agrarflaeche_ha) / punkte_agrar$punkte_agrarflaeche_ha)
+  ) |> setNames(c("Hauptbereich AS_4", "Punkte (ha)", "Anteil")),
+  "Arealstatistik-Punkte auf Agrarflächen (LN + Sömmerung) nach Hauptbereich"
+)
+```
+
+### Übereinstimmung pro Punkt
+
+Für jeden Punkt liegen beide Informationen vor: ob er auf einer Agrarfläche der Nutzungsflächen liegt (Referenz) und ob die Arealstatistik ihn als Landwirtschaft klassiert. Daraus ergeben sich vier Fälle:
+
+- **übereinstimmend Landwirtschaft**: auf Agrarfläche und von der Arealstatistik als Landwirtschaft klassiert,
+- **nicht erkannt**: auf Agrarfläche, aber von der Arealstatistik anders klassiert,
+- **zusätzlich**: von der Arealstatistik als Landwirtschaft klassiert, aber nicht auf einer Agrarfläche,
+- **übereinstimmend keine Landwirtschaft**.
+
+```{r}
+punkte$as_landwirtschaft <- punkte$ASakt_4 == 2
+kreuz <- table(
+  factor(punkte$auf_agrarflaeche, c(TRUE, FALSE)),
+  factor(punkte$as_landwirtschaft, c(TRUE, FALSE))
+)
+uebereinstimmung_ha <- kreuz[1, 1]
+nicht_erkannt_ha    <- kreuz[1, 2]
+zusaetzlich_ha      <- kreuz[2, 1]
+
+tabelle(
+  data.frame(
+    c("auf Agrarfläche (Referenz)", "nicht auf Agrarfläche", "Total"),
+    ha(c(kreuz[, 1], sum(kreuz[, 1]))),
+    ha(c(kreuz[, 2], sum(kreuz[, 2]))),
+    ha(c(rowSums(kreuz), sum(kreuz)))
+  ) |> setNames(c("Nutzungsflächen", "AS Landwirtschaft (ha)", "AS andere (ha)", "Total (ha)")),
+  "Kreuztabelle aller Arealstatistik-Punkte in der NWS (1 Punkt = 1 ha)"
+)
+```
+
+### Zerlegung der Differenz
+
+Die Differenz zwischen der Landwirtschaftsfläche der Arealstatistik und der Agrarfläche der Nutzungsflächen lässt sich vollständig in drei Teile zerlegen: nicht erkannte Fläche, zusätzliche Fläche und die Abweichung durch die Stichprobe (Punkte auf Agrarflächen vs. tatsächliche Polygonfläche).
+
+```{r}
+referenz_ha   <- sum(nutzung_ha$flaeche_ha[nutzung_ha$kategorie %in% c("LN", "Sömmerung")])
+stichprobe_ha <- punkte_agrar$punkte_agrarflaeche_ha - referenz_ha
+differenz_ha  <- areal$areal_landwirtschaft_ha - referenz_ha
+stopifnot(abs(differenz_ha - (-nicht_erkannt_ha + zusaetzlich_ha + stichprobe_ha)) < 1e-6)
+
+zerlegung <- c(-nicht_erkannt_ha, zusaetzlich_ha, stichprobe_ha, differenz_ha)
+tabelle(
+  data.frame(
+    c(
+      "nicht erkannt (Agrarfläche, AS andere)",
+      "zusätzlich (AS Landwirtschaft, keine Agrarfläche)",
+      "Stichprobe (Punkte vs. Polygonfläche)",
+      "Differenz Arealstatistik − Nutzungsflächen"
+    ),
+    ha(zerlegung),
+    prozent(zerlegung / referenz_ha)
+  ) |> setNames(c("Teil", "Fläche (ha)", "Anteil Referenz")),
+  "Zerlegung der Differenz, bezogen auf die Agrarfläche der Nutzungsflächen"
+)
+```
+
+### Nicht erkannte Agrarfläche nach Nutzung
+
+Auf welchen Nutzungen liegen die nicht erkannten Punkte, und wie klassiert sie die Arealstatistik? Liegt ein Punkt auf mehreren sich überlappenden Flächen, zählt die erste.
+
+```{r}
+nicht_erkannt <- punkte[punkte$auf_agrarflaeche & !punkte$as_landwirtschaft, ]
+nicht_erkannt <- st_join(nicht_erkannt, agrar[, c("blw_nr", "blw_name")], left = FALSE)
+nicht_erkannt <- nicht_erkannt[!duplicated(nicht_erkannt$RELI), ]
+stopifnot(nrow(nicht_erkannt) == nicht_erkannt_ha)
+
+nicht_erkannt$nutzung <- paste(nicht_erkannt$blw_nr, nicht_erkannt$blw_name)
+nicht_erkannt$as_klasse <- factor(nicht_erkannt$ASakt_4, names(hauptbereiche),
+  sub("Wald_Gehoelze", "Wald, Gehölze", hauptbereiche))
+ne <- as.data.frame.matrix(table(nicht_erkannt$nutzung, nicht_erkannt$as_klasse))
+ne <- ne[order(-rowSums(ne)), setdiff(names(ne), "Landwirtschaft")]
+ne_top <- head(ne, 10)
+ne_top["übrige Nutzungen", ] <- colSums(ne[-seq_len(nrow(ne_top)), , drop = FALSE])
+
+tabelle(
+  data.frame(
+    rownames(ne_top),
+    lapply(ne_top, ha),
+    ha(rowSums(ne_top)),
+    prozent(rowSums(ne_top) / nicht_erkannt_ha)
+  ) |> setNames(c("Nutzung (blw_nr)", paste0("AS ", names(ne_top), " (ha)"), "Total (ha)", "Anteil")),
+  sprintf("Nicht erkannte Agrarfläche (%s ha) nach Nutzung und Klasse der Arealstatistik", ha(nicht_erkannt_ha))
+)
+```
+
+### Zusätzliche Landwirtschaftsfläche der Arealstatistik
+
+Wo liegen die Punkte, die die Arealstatistik als Landwirtschaft klassiert, die aber nicht auf einer Agrarfläche liegen?
+
+```{r}
+zusaetzlich <- punkte[!punkte$auf_agrarflaeche & punkte$as_landwirtschaft, ]
+lage <- st_join(zusaetzlich, nutzung[, "kategorie"])
+lage <- lage[!duplicated(lage$RELI), ]
+lage$kategorie[is.na(lage$kategorie)] <- "keine Nutzungsfläche"
+stopifnot(nrow(lage) == zusaetzlich_ha)
+
+zu <- as.data.frame.matrix(table(
+  factor(lage$kategorie, c("keine Nutzungsfläche", "übrige ausserhalb LN", "Wald")),
+  factor(lage$ASakt_17, names(klassen_17), klassen_17)
+))
+tabelle(
+  data.frame(
+    rownames(zu), lapply(zu, ha), ha(rowSums(zu)), prozent(rowSums(zu) / zusaetzlich_ha)
+  ) |> setNames(c("Lage", paste0(names(zu), " (ha)"), "Total (ha)", "Anteil")),
+  sprintf("Zusätzliche Landwirtschaftsfläche der Arealstatistik (%s ha) nach Lage und Klasse AS_17", ha(zusaetzlich_ha))
+)
 ```
 
 ------------------------------------------------------------------------
@@ -223,7 +376,7 @@ print(table(AS_4 = factor(auf_agrar$ASakt_4, names(hauptbereiche), hauptbereiche
 ```{r}
 nutzung_breit <- setNames(as.list(nutzung_ha$flaeche_ha), paste0("nutzung_", kategorien, "_ha"))
 ergebnis <- data.frame(
-  gebiet = "BL, BS, SO", gebietsflaeche_ha = gebietsflaeche_ha,
+  gebiet = "NWS", gebietsflaeche_ha = gebietsflaeche_ha,
   areal, nutzung_breit, punkte_agrar, check.names = FALSE
 )
 ergebnis$nutzung_agrarflaeche_ha <- ergebnis$nutzung_LN_ha + ergebnis$`nutzung_Sömmerung_ha`
@@ -232,23 +385,26 @@ ergebnis$anteil_nutzung <- ergebnis$nutzung_agrarflaeche_ha / ergebnis$gebietsfl
 ergebnis$anteil_punkte_agrarflaeche <- ergebnis$punkte_agrarflaeche_ha / ergebnis$punkte_total
 ergebnis$differenz_ha <- ergebnis$nutzung_agrarflaeche_ha - ergebnis$areal_landwirtschaft_ha
 
-knitr::kable(
+tabelle(
   data.frame(
-    Abgrenzung = c(
+    c(
       "Arealstatistik, Hauptbereich Landwirtschaft",
       "Nutzungsflächen, LN + Sömmerung",
       "Arealstatistik-Punkte auf Nutzungsflächen"
     ),
-    Flaeche_ha = round(c(
+    ha(c(
       ergebnis$areal_landwirtschaft_ha, ergebnis$nutzung_agrarflaeche_ha, ergebnis$punkte_agrarflaeche_ha
     )),
-    Anteil_Gebiet = sprintf("%.1f %%", 100 * c(
+    prozent(c(
       ergebnis$anteil_areal, ergebnis$anteil_nutzung, ergebnis$anteil_punkte_agrarflaeche
-    ))
-  ),
-  col.names = c("Abgrenzung", "Fläche (ha)", "Anteil am Gebiet"),
-  caption = sprintf(
-    "Agrarfläche ohne Wald in BL, BS, SO: Arealstatistik (Flugjahr %d) vs. Nutzungsflächen (%d)",
+    )),
+    c(
+      prozent(-ergebnis$differenz_ha / ergebnis$nutzung_agrarflaeche_ha), "Referenz",
+      prozent(stichprobe_ha / ergebnis$nutzung_agrarflaeche_ha)
+    )
+  ) |> setNames(c("Abgrenzung", "Fläche (ha)", "Anteil NWS", "Abweichung zur Referenz")),
+  sprintf(
+    "Agrarfläche ohne Wald in der NWS: Arealstatistik (Flugjahr %d) vs. Nutzungsflächen (%d)",
     jahr_areal, jahr_nutzung
   )
 )
@@ -256,63 +412,37 @@ knitr::kable(
 
 ------------------------------------------------------------------------
 
-## 5. Signifikanztest
-
-**Unterscheiden sich die Flächensummen?** Die Arealstatistik ist eine Stichprobe (1 Punkt pro ha), die Nutzungsflächen sind eine Vollerhebung. Getestet wird mit einem exakten Binomialtest, ob der Anteil der Stichprobenpunkte mit dem Flächenanteil der Nutzungsflächen am Gebiet vereinbar ist (H0: Anteil Arealstatistik = Anteil Nutzungsflächen).
-
-a)  **Arealstatistik Hauptbereich Landwirtschaft vs. Nutzungsflächen**: Stichprobenfehler *und* Definitions-/Zeitunterschied (2024 vs. 2025).
-b)  **Punkte auf Nutzungsflächen vs. Nutzungsflächen**: gleiche Definition, nur Stichprobenfehler. Dient als Kontrolle, dass das Punktraster die Fläche trifft.
-
-Die Varianzformel geht von unabhängigen Punkten aus. Beim systematischen Raster ist die tatsächliche Stichprobenvarianz in der Regel kleiner; Konfidenzintervall und p-Wert sind deshalb eher konservativ. Bei n \> 100'000 wird allerdings schon ein kleiner Unterschied signifikant; die Differenz in ha ist mitzuberücksichtigen.
+## 5. Schlussfolgerungen
 
 ```{r}
-binomialtest <- function(name, treffer) {
-  t <- binom.test(treffer, ergebnis$punkte_total, p = ergebnis$anteil_nutzung)
-  data.frame(
-    vergleich = name,
-    punkte = treffer,
-    n = ergebnis$punkte_total,
-    schaetzung_ha = unname(t$estimate) * gebietsflaeche_ha,
-    ki95_unten_ha = t$conf.int[1] * gebietsflaeche_ha,
-    ki95_oben_ha = t$conf.int[2] * gebietsflaeche_ha,
-    nutzungsflaechen_ha = ergebnis$nutzung_agrarflaeche_ha,
-    differenz_ha = unname(t$estimate) * gebietsflaeche_ha - ergebnis$nutzung_agrarflaeche_ha,
-    p_wert = t$p.value
-  )
-}
-signifikanz <- rbind(
-  binomialtest("Arealstatistik Landwirtschaft vs. Nutzungsflächen", ergebnis$areal_landwirtschaft_ha),
-  binomialtest("Punkte auf Nutzungsflächen vs. Nutzungsflächen", ergebnis$punkte_agrarflaeche_ha)
-)
-signifikanz$signifikant_5pct <- signifikanz$p_wert < 0.05
-
-knitr::kable(
-  data.frame(
-    Vergleich = signifikanz$vergleich,
-    Schaetzung_ha = round(signifikanz$schaetzung_ha),
-    KI95_ha = sprintf("%s–%s", round(signifikanz$ki95_unten_ha), round(signifikanz$ki95_oben_ha)),
-    Nutzungsflaechen_ha = round(signifikanz$nutzungsflaechen_ha),
-    Differenz_ha = round(signifikanz$differenz_ha),
-    p_Wert = format.pval(signifikanz$p_wert, digits = 3, eps = 1e-16)
-  ),
-  col.names = c("Vergleich", "Schätzung (ha)", "95%-KI (ha)", "Nutzungsflächen (ha)", "Differenz (ha)", "p-Wert"),
-  caption = "Exakter Binomialtest, H0: Anteil Stichprobe = Anteil Nutzungsflächen"
-)
+#| echo: false
+nr <- as.integer(nicht_erkannt$blw_nr)
+anteil_ne <- function(x) prozent(sum(x) / nicht_erkannt_ha)
+ne_gruenland  <- anteil_ne(nr %in% 611:698 | nr == 930)
+ne_extensiv   <- anteil_ne(nr %in% c(611, 617))
+ne_soemmerung <- anteil_ne(nr == 930)
+ne_hecken     <- anteil_ne(nr %in% c(852, 857))
+ne_acker      <- anteil_ne(nr < 600)
+ne_wald       <- anteil_ne(nicht_erkannt$ASakt_4 == 3)
+ne_siedlung   <- anteil_ne(nicht_erkannt$ASakt_4 == 1)
+zu_ohne       <- prozent(mean(lage$kategorie == "keine Nutzungsfläche"))
+zu_wiesen     <- prozent(mean(lage$ASakt_17 == 8))
+zu_obst       <- prozent(mean(lage$ASakt_17 == 6))
 ```
 
-------------------------------------------------------------------------
+**1. Die Arealstatistik unterschätzt die Agrarfläche leicht.** Sie weist `r ha(areal$areal_landwirtschaft_ha)` ha Landwirtschaft aus, die Nutzungsflächen `r ha(referenz_ha)` ha. Die Differenz beträgt `r ha(differenz_ha)` ha bzw. `r prozent(differenz_ha / referenz_ha)` der Referenz. Die Stichprobe trägt dazu praktisch nichts bei (`r ha(stichprobe_ha)` ha): Das 100-m-Raster trifft die Agrarfläche genau. Da beide Quellen nur ein Jahr auseinanderliegen, geht die Differenz auf die Klassierung und Abgrenzung der Arealstatistik zurück, nicht auf echte Nutzungsänderungen.
 
-## 6. Speichern
+**2. Die Netto-Differenz besteht aus zwei gegenläufigen Abweichungen.** Die Arealstatistik erkennt `r prozent(uebereinstimmung_ha / punkte_agrar$punkte_agrarflaeche_ha)` der Agrarfläche als Landwirtschaft. `r ha(nicht_erkannt_ha)` ha (`r prozent(nicht_erkannt_ha / referenz_ha)`) klassiert sie anders. Umgekehrt weist sie `r ha(zusaetzlich_ha)` ha (`r prozent(zusaetzlich_ha / referenz_ha)`) als Landwirtschaft aus, die nicht auf einer Agrarfläche liegen. Die Flächensumme stimmt deshalb besser überein als die einzelnen Punkte.
 
-```{r}
-write.csv2(ergebnis, file.path(pfad_ausgabe, "Agrarflaeche_BL_BS_SO.csv"),
-  row.names = FALSE, fileEncoding = "UTF-8"
-)
-write.csv2(nutzung_ha, file.path(pfad_ausgabe, "Nutzungsflaechen_Kategorien_BL_BS_SO.csv"),
-  row.names = FALSE, fileEncoding = "UTF-8"
-)
-write.csv2(signifikanz, file.path(pfad_ausgabe, "Signifikanztest_BL_BS_SO.csv"),
-  row.names = FALSE, fileEncoding = "UTF-8"
-)
-cat("Gespeichert:", pfad_ausgabe, "\n")
-```
+**3. Nicht erkannt wird fast ausschliesslich Grünland.** `r ne_gruenland` der nicht erkannten Fläche liegen auf Dauergrünland oder Sömmerungsweiden, davon ein grosser Teil auf extensiv genutzten Wiesen und Weiden (`r ne_extensiv`) und auf Sömmerungsweiden (`r ne_soemmerung`). Ackerkulturen sind kaum betroffen (`r ne_acker`). Die Arealstatistik klassiert diese Punkte meist als Wald/Gehölze (`r ne_wald`), seltener als Siedlung (`r ne_siedlung`). Naheliegende Ursachen sind Waldränder, Einzelbäume und Gehölzgruppen auf Weiden, bestockte Weiden im Jura sowie Hofareale und Wege. Hecken und Feldgehölze, die bei den Nutzungsflächen zur LN zählen, erklären nur `r ne_hecken`.
+
+**4. Die zusätzliche Fläche ist Landwirtschaft ausserhalb der Direktzahlungen.** `r zu_ohne` der zusätzlichen Punkte liegen auf keiner Nutzungsfläche. Es handelt sich vor allem um Naturwiesen und Heimweiden (`r zu_wiesen`) sowie Obst-, Reb- und Gartenbau (`r zu_obst`). Das sind vermutlich Flächen, für die keine Direktzahlungen angemeldet sind, z. B. Hobbybetriebe, Pferdeweiden, Obstgärten oder Kleinstflächen.
+
+**5. Folgen für die Analyse der Nutzungswechsel.**
+
+- Für **Flächenbilanzen** ist die Arealstatistik brauchbar. Die Agrarfläche liegt um rund `r prozent(abs(differenz_ha) / referenz_ha)` zu tief; dies ist bei absoluten Flächenangaben zu berücksichtigen.
+- Bei **Veränderungen über die Zeit** hebt sich eine gleichbleibende systematische Abweichung weitgehend auf.
+- **Wechsel einzelner Punkte** sind mit Vorsicht zu deuten. Die Abweichungen betreffen pro Punkt rund `r prozent((nicht_erkannt_ha + zusaetzlich_ha) / referenz_ha)` der Agrarfläche und konzentrieren sich auf Grünland an der Grenze zu Wald und Gehölzen. Wechsel zwischen Landwirtschaft und Wald/Gehölzen in diesem Bereich können Artefakte der Klassierung sein.
+- Ackerflächen erkennt die Arealstatistik zuverlässig.
+
+**Einschränkung:** Die Aussagen gelten für die Nordwestschweiz. Da die Abweichungen vor allem Grünland an der Grenze zu Wald und Gehölzen betreffen, kann die Abweichung in Gebieten mit anderem Anteil an Grünland und Wald anders ausfallen. Für Zürich ist eine entsprechende Prüfung nicht möglich, da die Nutzungsflächen dort im gleichen Zeitraum noch im Aufbau waren.
