@@ -65,6 +65,8 @@ thema <- theme_minimal(base_size = 11) +
   theme(panel.grid.minor = element_blank(), plot.title.position = "plot",
         plot.title = element_text(face = "bold"))
 tausender <- function(x) format(x, big.mark = "'", scientific = FALSE)
+daten_quelle <- paste0("Daten: BFS, Arealstatistik; Kanton Zürich, Landwirtschaftliche ",
+                       "Kulturflächen (Archiv, OGD), 2017–2025")
 ```
 
 ------------------------------------------------------------------------
@@ -185,21 +187,34 @@ anteile_jahr <- as.data.frame(table(
 anteile_jahr$jahr <- as.integer(as.character(anteile_jahr$jahr))
 
 ggplot(anteile_jahr, aes(jahr, Freq, fill = gruppe)) +
-  geom_col(width = 0.75, position = position_fill(reverse = TRUE)) +
   # Übergangsphase 2017–2018: gemeindeweise Einführung der Nutzungsflächen
-  annotate("rect", xmin = 2016.5, xmax = 2018.5, ymin = -0.02, ymax = 1.02,
-           fill = NA, colour = "grey30", linetype = "dashed", linewidth = 0.5) +
-  annotate("text", x = 2017.5, y = 1.09, size = 3.2, colour = "grey30",
-           lineheight = 0.9, label = "Gemeindeweise Einführung\nder Nutzungsflächen") +
-  scale_fill_manual(values = farben, name = NULL) +
-  scale_x_continuous(breaks = jahre) +
-  scale_y_continuous(breaks = seq(0, 1, 0.25),
+  annotate("rect", xmin = 2016.55, xmax = 2018.45, ymin = -Inf, ymax = Inf,
+           fill = "grey92") +
+  annotate("text", x = 2017.5, y = 1.075, size = 2.9, colour = "grey30",
+           lineheight = 0.9, label = "Gemeindeweise\nEinführung der\nNutzungsflächen") +
+  geom_col(width = 0.75, colour = "white", linewidth = 0.2,
+           position = position_fill(reverse = TRUE)) +
+  scale_fill_manual(values = farben, name = "Kulturgruppen",
+                    guide = guide_legend(reverse = TRUE)) +
+  scale_x_continuous(breaks = jahre, expand = expansion(add = 0.3)) +
+  scale_y_continuous(breaks = seq(0, 1, 0.25), expand = expansion(mult = c(0, 0.02)),
                      labels = function(x) paste0(round(100 * x), " %")) +
-  labs(title = "Kulturgruppen pro Jahr",
-       subtitle = sprintf("%s ausgewählte Punkte, Anteil an den Punkten mit Fläche",
-                          tausender(nrow(z))),
+  coord_cartesian(ylim = c(0, 1.13), clip = "off") +
+  labs(title = "Zusammensetzung der ausgewählten Fruchtfolgeflächen",
+       subtitle = sprintf(paste0("%s Arealstatistik-Punkte mit mind. %d Jahren in einer Fruchtfolgefläche\n",
+                                 "(Acker, Kunstwiese, Brache) und ohne Lücke in der Zeitreihe"),
+                          tausender(nrow(z)), min_jahre_ff),
+       caption = daten_quelle,
        x = NULL, y = NULL) +
-  thema
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1),
+        plot.caption = element_text(colour = "grey45", size = 8),
+        plot.caption.position = "plot",
+        legend.title = element_text(face = "bold"),
+        legend.key.size = unit(0.45, "cm"),
+        panel.grid.major.x = element_blank(),
+        axis.text = element_text(colour = "grey20"))
 ```
 
 ------------------------------------------------------------------------
@@ -251,7 +266,7 @@ FF = Fruchtfolgefläche, DG = Dauergrünland
 
 1.  **Kunstwiesenphasen (Abschnitt 8.1):** Alle Kunstwiesenphasen werden aus den Zeitreihen herausgelesen.
 2.  **Dauer (Abschnitt 8.2):** Wie lange eine Kunstwiese besteht, schätzt die Kaplan-Meier-Methode. Sie berücksichtigt, dass viele Phasen 2025 noch nicht beendet sind.
-3.  **Davor und danach (Abschnitte 8.3–8.4):** Welche Kulturen stehen vor und nach der Kunstwiese, und hängt die Folgenutzung von der Dauer ab?
+3.  **Davor und danach (Abschnitt 8.3):** Welche Kulturen stehen vor und nach der Kunstwiese?
 4.  **Antwort (Kapitel 9):** Zusammenfassung als Antwort auf FF-AG-1b.
 
 ------------------------------------------------------------------------
@@ -335,18 +350,40 @@ data.frame(Typ = typ_name, Regel = typ_regeln$regel, Beschreibung = typ_regeln$b
   knitr::kable()
 ```
 
-**Begründung der Schwellen.** Die Sequenzen sind meist 7 oder 8 Jahre lang. Die Schwellen sind so gewählt, dass sie ganzen Anbaujahren entsprechen:
+**Begründung und Robustheit der Schwellen.** Die Sequenzen sind meist 7 oder 8 Jahre lang. Die Schwellen sind so gewählt, dass sie ganzen Anbaujahren entsprechen. Um zu prüfen, wie stark die Typen von den gewählten Schwellen abhängen, wird jede Schwelle einzeln um 12,5 Prozentpunkte (ein Jahr bei 8 Jahren) gesenkt und erhöht; die übrigen bleiben gleich. Die letzten zwei Spalten zeigen, welcher Anteil der Punkte dann den Typ wechselt.
 
 ```{r}
+schwellen_namen <- c(gruenland = "Nicht Fruchtfolgefläche", gemuese = "Gemüse",
+                     kw_lang = "Kunstwiese (langjährig)", kw = "Kunstwiese",
+                     hackfrucht = "Hackfrucht", raps_leg = "Raps/Leguminosen")
+s_ord <- names(schwellen_namen)
+
+# Varianten: jede Schwelle einzeln um ein Jahr (bei 8 Jahren) gesenkt und erhöht
+schritt <- 0.125
+varianten <- unlist(lapply(names(schwellen), function(n) {
+  lapply(c(-schritt, schritt), function(d) { s <- schwellen; s[[n]] <- s[[n]] + d; s })
+}), recursive = FALSE)
+typ_var <- sapply(varianten, function(s) klassiere(anteile, s))   # Punkte x Varianten
+wechselt <- colMeans(typ_var != typ_nr)
+anteil_var <- apply(typ_var, 2, function(t) prop.table(table(factor(t, seq_len(k)))))
+wechsel_mat <- matrix(wechselt, ncol = 2, byrow = TRUE,
+                      dimnames = list(names(schwellen), c("minus", "plus")))
+
 data.frame(
-  Schwelle = c("Nicht Fruchtfolgefläche", "Gemüse", "Kunstwiese (langjährig)", "Kunstwiese",
-               "Hackfrucht", "Raps/Leguminosen"),
-  Wert = sprintf("%.0f %%", 100 * schwellen[c("gruenland", "gemuese", "kw_lang", "kw", "hackfrucht", "raps_leg")]),
-  `Jahre bei 8-jähriger Sequenz` = ceiling(8 * schwellen[c("gruenland", "gemuese", "kw_lang", "kw", "hackfrucht", "raps_leg")] - 1e-9),
-  `Jahre bei 5-jähriger Sequenz` = ceiling(5 * schwellen[c("gruenland", "gemuese", "kw_lang", "kw", "hackfrucht", "raps_leg")] - 1e-9),
-  check.names = FALSE
+  Schwelle = schwellen_namen,
+  Wert = sprintf("%.0f %%", 100 * schwellen[s_ord]),
+  `Jahre bei 9-jähriger Sequenz` = ceiling(9 * schwellen[s_ord] - 1e-9),
+  `Jahre bei 8-jähriger Sequenz` = ceiling(8 * schwellen[s_ord] - 1e-9),
+  `Jahre bei 5-jähriger Sequenz` = ceiling(5 * schwellen[s_ord] - 1e-9),
+  `Typwechsel bei −1 Jahr` = sprintf("%.1f %%", 100 * wechsel_mat[s_ord, "minus"]),
+  `Typwechsel bei +1 Jahr` = sprintf("%.1f %%", 100 * wechsel_mat[s_ord, "plus"]),
+  check.names = FALSE, row.names = NULL
 ) |> knitr::kable()
 ```
+
+*Lesehilfe:* **Wert** ist der Mindestanteil der beobachteten Jahre, den ein Punkt für die Regel erreichen muss. **Jahre bei 9-, 8- bzw. 5-jähriger Sequenz** übersetzt diesen Anteil in die nötige Anzahl Anbaujahre. **Typwechsel bei −1 / +1 Jahr** gibt an, welcher Anteil aller ausgewählten Punkte einen anderen Typ erhält, wenn nur diese eine Schwelle um 12,5 Prozentpunkte gesenkt bzw. erhöht wird. Beispiel Kunstwiese: Bei −1 Jahr genügt schon ein Jahr Kunstwiese für die Futterbau-Fruchtfolge, bei +1 Jahr braucht es drei. Ein kleiner Wert heisst, dass nur wenige Punkte nahe an dieser Schwelle liegen und die Typisierung dort stabil ist. Ein grosser Wert zeigt eine Grenze, an der die Wahl der Schwelle die Anteile spürbar verändert.
+
+*Einordnung:* T1 und T2 sind robust; ihre Schwellen liegen in einem dünn besetzten Bereich. Bei T3–T7 haben sehr viele Punkte eine Kultur genau ein- oder zweimal. Die Schwellen ziehen hier bewusst die Grenze zwischen einmaligem und wiederkehrendem Anbau. Ein Jahr mehr oder weniger verschiebt deshalb viele Punkte, und die Anteile dieser Typen sind als Grössenordnung zu lesen. Bei 9-jährigen Sequenzen verlangen die Schwellen von 25 % drei statt zwei Jahre, weil zwei von neun Jahren nur 22 % sind.
 
 - **Hackfrucht und Raps/Leguminosen ≥ 20 %:** mindestens zwei Anbaujahre in 7–9 Jahren. Ein einzelnes Jahr kann ein einmaliger Anbau sein. Zwei Jahre entsprechen einer Kultur, die regelmässig etwa alle drei bis vier Jahre wiederkehrt. Das ist bei Rüben, Kartoffeln und Raps wegen der nötigen Anbaupausen der übliche Rhythmus.
 - **Kunstwiese ≥ 25 %:** mindestens zwei Jahre Kunstwiese. Eine Kunstwiese, die als Glied der Fruchtfolge angelegt wird, steht meist zwei bis drei Jahre (Kapitel 8). Eine einzelne einjährige Kunstwiese prägt die Fruchtfolge nicht; solche Flächen bleiben bei den Ackertypen.
@@ -354,107 +391,306 @@ data.frame(
 - **Gemüse ≥ 25 %:** mindestens zwei Jahre Gemüse. Gemüse ist eine Spezialkultur, die den Betrieb prägt; der Typ hat deshalb Vorrang vor den Ackertypen.
 - **Nicht Fruchtfolgefläche ≥ 25 %:** mindestens zwei Jahre Dauergrünland oder andere Nutzung. Ein einzelnes Jahr ist oft eine administrative Umteilung (Abschnitt 6.3) und reicht nicht für einen eigenen Typ.
 
-### 5.2 Anteile der Typen
+Je Variante wechseln im Mittel `r sprintf("%.1f %%", 100 * mean(wechselt))` der Punkte den Typ (höchstens `r sprintf("%.1f %%", 100 * max(wechselt))`). Wie stark sich dabei die Anteile der einzelnen Typen verschieben, zeigt die Spannweite: der kleinste und grösste Anteil des Typs über alle `r length(varianten)` Varianten.
 
 ```{r}
-#| fig-width: 8
-#| fig-height: 4
+anteil_gewaehlt <- prop.table(table(factor(typ_nr, seq_len(k))))
+data.frame(
+  Typ = typ_name,
+  `Anteil (gewählte Schwellen)` = sprintf("%.1f %%", 100 * as.numeric(anteil_gewaehlt)),
+  Spannweite = sprintf("%.1f – %.1f %%", 100 * apply(anteil_var, 1, min),
+                       100 * apply(anteil_var, 1, max)),
+  check.names = FALSE
+) |> knitr::kable()
+```
+
+Typen mit grosser Spannweite liegen an einer Grenze, an der viele Punkte knapp über oder unter einer Schwelle liegen.
+
+### 5.2 Anteile und Zusammensetzung der Typen
+
+Das Mosaikdiagramm zeigt beides in einer Grafik. Die Höhe eines Balkens entspricht dem Anteil der Punkte im Typ, die Breite eines Segments dem Anteil der Kulturgruppe an allen beobachteten Jahren der Punkte dieses Typs. Die Fläche eines Segments ist damit proportional zu den Hektaren und Jahren, die eine Kulturgruppe in einem Typ einnimmt. Eingerahmt sind die Kulturgruppen, auf die sich die Regel des Typs bezieht.
+
+```{r}
+#| fig-width: 11
+#| fig-height: 10
+# Anteil der Punkte pro Typ
 typen_info <- data.frame(
   nr = seq_len(k), name = typ_regeln$name, typ = typ_name,
   punkte = as.integer(table(factor(typ_nr, seq_len(k))))
 )
 typen_info$anteil <- typen_info$punkte / sum(typen_info$punkte)
 
-ggplot(typen_info, aes(anteil, factor(typ, rev(typ)))) +
-  geom_col(fill = "#2a78d6", width = 0.7) +
-  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
-  scale_x_continuous(labels = function(x) paste0(round(100 * x), " %"),
-                     expand = expansion(mult = c(0, 0.12))) +
-  labs(title = "Anteil der Fruchtfolgetypen",
-       subtitle = sprintf("%s ausgewählte Punkte (≈ ha)", tausender(nrow(z))), x = NULL, y = NULL) +
-  thema + theme(panel.grid.major.y = element_blank())
-
-data.frame(Typ = typ_name, Regel = typ_regeln$regel, Punkte = typen_info$punkte,
-           Anteil = sprintf("%.1f %%", 100 * typen_info$anteil)) |>
-  knitr::kable(format.args = list(big.mark = "'"))
-```
-
-### 5.3 Robustheit der Schwellen
-
-Wie stark hängen die Anteile von den gewählten Schwellen ab? Jede Schwelle wird einzeln um 12,5 Prozentpunkte (ein Jahr bei 8 Jahren) erhöht und gesenkt, die übrigen bleiben gleich. Die Tabelle zeigt den Anteil jedes Typs mit den gewählten Schwellen und den kleinsten und grössten Anteil über alle `r 2 * length(schwellen)` Varianten.
-
-```{r}
-varianten <- unlist(lapply(names(schwellen), function(n) {
-  lapply(c(-0.125, 0.125), function(d) { s <- schwellen; s[[n]] <- s[[n]] + d; s })
-}), recursive = FALSE)
-anteil_var <- sapply(varianten, function(s) prop.table(table(factor(klassiere(anteile, s), seq_len(k)))))
-wechselt <- sapply(varianten, function(s) mean(klassiere(anteile, s) != typ_nr))
-
-data.frame(
-  Typ = typ_name,
-  `Gewählte Schwellen` = sprintf("%.1f %%", 100 * typen_info$anteil),
-  Minimum = sprintf("%.1f %%", 100 * apply(anteil_var, 1, min)),
-  Maximum = sprintf("%.1f %%", 100 * apply(anteil_var, 1, max)),
-  check.names = FALSE
-) |> knitr::kable()
-```
-
-Je Variante wechseln im Mittel `r sprintf("%.1f %%", 100 * mean(wechselt))` der Punkte den Typ (höchstens `r sprintf("%.1f %%", 100 * max(wechselt))`). Die Typen mit grosser Spannweite liegen an einer Grenze, an der viele Punkte knapp über oder unter der Schwelle liegen.
-
-### 5.4 Zusammensetzung der Typen
-
-Anteil der Kulturgruppen über alle beobachteten Jahre der Punkte eines Typs.
-
-```{r}
-#| fig-width: 10
-#| fig-height: 5
+# Anteil der Kulturgruppen an den Jahren pro Typ
 zusammensetzung <- as.data.frame(table(
   typ = rep(typ, times = ncol(z)), gruppe = factor(as.vector(z), stufen)
 ))
 zusammensetzung <- zusammensetzung[zusammensetzung$Freq > 0, ]
+zusammensetzung$anteil <- ave(zusammensetzung$Freq, zusammensetzung$typ,
+                              FUN = function(x) x / sum(x))
+# Schriftfarbe der Werte: auf hellen Farben dunkel
+hell <- c("Kunstwiese", "Getreide", "Raps", "Sonnenblumen", "Gemüse", "Brache")
+zusammensetzung$schrift <- ifelse(zusammensetzung$gruppe %in% hell, "grey15", "white")
 
-ggplot(zusammensetzung, aes(Freq, typ, fill = gruppe)) +
-  geom_col(position = position_fill(reverse = TRUE), width = 0.7) +
-  scale_fill_manual(values = farben, name = NULL) +
-  scale_x_continuous(labels = function(x) paste0(round(100 * x), " %"), expand = c(0, 0)) +
-  scale_y_discrete(limits = rev) +
-  labs(title = "Zusammensetzung der Fruchtfolgetypen", x = "Anteil der Jahre", y = NULL) +
-  thema + theme(panel.grid.major.y = element_blank(), legend.position = "bottom",
-                plot.margin = margin(5.5, 20, 5.5, 5.5))
+# Lage der Balken: ohne Lücke, damit die Einteilung links dem kumulierten Anteil entspricht;
+# die Balken werden nur optisch um `spalt` eingerückt
+spalt <- 0.0025
+mosaik_typen <- data.frame(typ = factor(typ_name, typ_name), anteil = typen_info$anteil)
+mosaik_typen$oben  <- 1 - c(0, cumsum(mosaik_typen$anteil)[-k])
+mosaik_typen$unten <- mosaik_typen$oben - mosaik_typen$anteil
+mosaik_typen$mitte <- (mosaik_typen$oben + mosaik_typen$unten) / 2
+
+mosaik <- merge(zusammensetzung[c("typ", "gruppe", "anteil", "schrift")],
+                mosaik_typen[c("typ", "oben", "unten", "anteil")],
+                by = "typ", suffixes = c("", "_typ"))
+mosaik <- mosaik[order(mosaik$typ, match(mosaik$gruppe, stufen)), ]
+mosaik$rechts <- ave(mosaik$anteil, mosaik$typ, FUN = cumsum)
+mosaik$links  <- mosaik$rechts - mosaik$anteil
+# Werte in allen Segmenten, die breit genug für die Zahl sind
+mosaik$label <- ifelse(mosaik$anteil >= 0.04, sprintf("%.0f %%", 100 * mosaik$anteil), "")
+
+# Kulturgruppen, auf die sich die Regel des Typs bezieht (T8 hat keine eigene Regel;
+# massgebend sind dort Getreide und Mais, die den Typ prägen)
+regel_gruppen <- list(
+  merkmal_gruppen[["Nicht Fruchtfolgefläche"]],                         # T1
+  merkmal_gruppen[["Gemüse"]],                                          # T2
+  merkmal_gruppen[["Kunstwiese"]],                                      # T3
+  merkmal_gruppen[["Kunstwiese"]],                                      # T4
+  c(merkmal_gruppen[["Hackfrucht"]], merkmal_gruppen[["Raps/Leguminosen"]]),  # T5
+  merkmal_gruppen[["Hackfrucht"]],                                      # T6
+  merkmal_gruppen[["Raps/Leguminosen"]],                                # T7
+  merkmal_gruppen[["Getreide/Mais"]]                                    # T8
+)
+names(regel_gruppen) <- typ_name
+mosaik$relevant <- mapply(function(t, g) g %in% regel_gruppen[[t]],
+                          as.character(mosaik$typ), as.character(mosaik$gruppe))
+# Nicht relevante Segmente stark zurücknehmen; damit die blassen Farben nicht
+# verwechselt werden, tragen breite Segmente den Namen der Kulturgruppe
+mosaik$alpha   <- ifelse(mosaik$relevant, 1, 0.5)
+mosaik$schrift <- ifelse(mosaik$relevant, mosaik$schrift, "grey30")
+mosaik$fett    <- ifelse(mosaik$relevant, "bold", "plain")
+mosaik$label   <- ifelse(mosaik$anteil >= 0.15,
+                         sprintf("%s %.0f %%", mosaik$gruppe, 100 * mosaik$anteil),
+                         mosaik$label)
+
+# Rahmen um den relevanten Teil (die relevanten Gruppen liegen jeweils nebeneinander)
+rahmen <- do.call(rbind, lapply(split(mosaik[mosaik$relevant, ], droplevels(mosaik$typ[mosaik$relevant])),
+  function(d) data.frame(links = min(d$links), rechts = max(d$rechts),
+                         unten = d$unten[1], oben = d$oben[1])))
+
+# Beschriftung links, linksbündig: Typ-Nummer im Rahmen, daneben Name (fett),
+# Anteil und Regel (klein, grau)
+beschriftung <- data.frame(
+  mitte  = mosaik_typen$mitte + c(0.008, -0.01, rep(0, k - 2)),   # T1/T2 etwas auseinander
+  nr     = sprintf("T%d", seq_len(k)),
+  name   = typ_regeln$name,
+  anteil = sprintf("%.1f %% der Fläche (≈ %s ha)", 100 * mosaik_typen$anteil,
+                   trimws(tausender(typen_info$punkte))),
+  regel  = paste0("Regel: ", sub("Punkte", "Flächen", sub(" und ", " und\n", typ_regeln$regel)))
+)
+# Positionen in Einheiten der Achsen; abgestimmt auf 11 x 10 Zoll
+zeile   <- 0.02    # Zeilenabstand der Beschriftung
+x_nr    <- -0.455  # linker Rand der Spalte mit den Typ-Kästen
+b_nr    <- 0.045   # Breite der Typ-Kästen
+x_name  <- -0.40
+
+# Typ-Kästen so hoch wie der Balken; links daneben die Einteilung (kumulierter Anteil der Punkte)
+kaesten <- data.frame(nr = sprintf("T%d", seq_len(k)), mitte = mosaik_typen$mitte,
+                      unten = mosaik_typen$unten + spalt, oben = mosaik_typen$oben - spalt)
+skala <- data.frame(y = seq(0, 1, 0.1))
+skala$label <- paste0(round(100 * (1 - skala$y)), " %")
+
+# Eigene Legende rechts: pro Kulturgruppe ein Feld in voller und eines in blasser Farbe
+leg_gruppen <- rev(intersect(stufen, unique(as.character(mosaik$gruppe))))
+leg_schritt <- 0.028
+leg <- data.frame(gruppe = factor(leg_gruppen, levels(mosaik$gruppe)),
+                  y = 0.72 - leg_schritt * (seq_along(leg_gruppen) - 1))
+leg_x <- c(voll = 1.04, blass = 1.10)   # linke Kante der beiden Spalten
+leg_b <- 0.045                          # Breite eines Feldes
+leg_h <- 0.022                          # Höhe eines Feldes
+leg_felder <- rbind(transform(leg, xmin = leg_x[["voll"]],  alpha = 1),
+                    transform(leg, xmin = leg_x[["blass"]], alpha = 0.5))
+
+ggplot(mosaik) +
+  # Legende
+  annotate("text", x = leg_x[["voll"]], y = max(leg$y) + 0.045, label = "Kulturgruppen",
+           hjust = 0, fontface = "bold", size = 3.6, colour = "grey10") +
+  annotate("text", x = leg_x + leg_b / 2, y = min(leg$y) - leg_h / 2 - 0.01,
+           label = c("Regel", "übrige"), angle = 90, hjust = 1, size = 2.7, colour = "grey30") +
+  geom_rect(data = leg_felder, aes(xmin = xmin, xmax = xmin + leg_b,
+                                   ymin = y - leg_h / 2, ymax = y + leg_h / 2,
+                                   fill = gruppe, alpha = alpha)) +
+  geom_text(data = leg, aes(leg_x[["blass"]] + leg_b + 0.02, y, label = gruppe),
+            hjust = 0, size = 3.1, colour = "grey20") +
+  # Einteilung links der Typ-Kästen
+  annotate("segment", x = x_nr, xend = x_nr, y = 0, yend = 1, colour = "grey55", linewidth = 0.4) +
+  geom_segment(data = skala, aes(x = x_nr - 0.01, xend = x_nr, y = y, yend = y),
+               colour = "grey55", linewidth = 0.4) +
+  geom_text(data = skala, aes(x_nr - 0.015, y, label = label),
+            hjust = 1, size = 2.6, colour = "grey40") +
+  annotate("text", x = x_nr + b_nr, y = 1.012, label = "Anteil der\nFläche",
+           size = 2.6, colour = "grey40", hjust = 1, vjust = 0, lineheight = 0.9) +
+  # Typ-Kästen
+  geom_rect(data = kaesten, aes(xmin = x_nr, xmax = x_nr + b_nr, ymin = unten, ymax = oben),
+            fill = "grey93", colour = "grey55", linewidth = 0.3) +
+  geom_text(data = kaesten, aes(x_nr + b_nr / 2, mitte, label = nr),
+            size = 3.2, fontface = "bold", colour = "grey15") +
+  geom_text(data = beschriftung, aes(x_name, mitte + zeile, label = name),
+            hjust = 0, size = 3.4, fontface = "bold", colour = "grey10") +
+  geom_text(data = beschriftung, aes(x_name, mitte, label = anteil),
+            hjust = 0, size = 3, colour = "grey25") +
+  geom_text(data = beschriftung, aes(x_name, mitte - 0.55 * zeile, label = regel),
+            hjust = 0, vjust = 1, size = 2.8, fontface = "italic", colour = "grey45",
+            lineheight = 0.95) +
+  geom_rect(aes(xmin = links, xmax = rechts, ymin = unten + spalt, ymax = oben - spalt, fill = gruppe,
+                alpha = alpha),
+            colour = "white", linewidth = 0.2) +
+  geom_rect(data = rahmen, aes(xmin = links, xmax = rechts, ymin = unten + spalt, ymax = oben - spalt),
+            fill = NA, colour = "grey25", linewidth = 0.5) +
+  scale_alpha_identity() +
+  geom_text(aes((links + rechts) / 2, (unten + oben) / 2, label = label, colour = schrift,
+                fontface = fett),
+            size = 3) +
+  scale_colour_identity() +
+  scale_fill_manual(values = farben, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 1, 0.25), labels = function(x) paste0(round(100 * x), " %"),
+                     expand = c(0, 0)) +
+  scale_y_continuous(breaks = NULL, expand = expansion(add = 0.003)) +
+  coord_cartesian(xlim = c(0, 1), clip = "off") +
+  labs(title = "Acht Fruchtfolgetypen: Kunstwiese prägt fast 40 % der Fruchtfolgeflächen",
+       subtitle = paste0("Höhe = Anteil der Flächen, Breite = Anteil der Kulturgruppen, 2017–2025\n",
+                         "Eingerahmt: für den Typ massgebende Kulturen"),
+       caption = daten_quelle, x = "Anteil der Jahre", y = NULL) +
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1),
+        plot.caption = element_text(colour = "grey45", size = 8),
+        plot.caption.position = "plot",
+        panel.grid = element_blank(),
+        axis.text = element_text(colour = "grey20"),
+        axis.title.x = element_text(colour = "grey30", size = 9),
+        plot.margin = margin(5.5, 165, 5.5, 232))   # Platz für Beschriftung und Legende
 ```
 
-### 5.5 Sequenzen pro Typ
+### 5.3 Sequenzen pro Typ
 
-Jede Zeile ist ein Punkt, jede Spalte ein Jahr. Pro Typ werden höchstens 300 zufällig gewählte Punkte gezeigt, sortiert nach ihrer Sequenz.
+Jede Zeile ist ein Punkt, jede Spalte ein Jahr. Pro Typ werden höchstens 80 zufällig gewählte Punkte gezeigt. In voller Farbe sind die Kulturgruppen, auf die sich die Regel des Typs bezieht (wie in Abschnitt 5.2). Sortiert wird nach dem Muster der Jahre mit massgebender Kultur, sodass Flächen mit demselben Rhythmus beieinanderstehen, und danach nach den Kulturgruppen.
 
 ```{r}
-#| fig-width: 10
+#| fig-width: 11
 #| fig-height: 12
+n_zeilen <- 80   # gezeigte Punkte pro Typ
+set.seed(67)   # gleiche Stichprobe bei jedem Ausführen dieses Blocks
+codes <- matrix(match(z, stufen, nomatch = 0L), nrow = nrow(z))   # Kulturgruppe als Zahl, 0 = nicht erfasst
 zeilen <- unlist(lapply(seq_len(k), function(t) {
   idx <- which(typ_nr == t)
-  if (length(idx) > 300) idx <- sample(idx, 300)
-  idx[order(apply(z[idx, , drop = FALSE], 1, paste, collapse = "|"))]
+  if (length(idx) > n_zeilen) idx <- sample(idx, n_zeilen)
+  # Jahre mit massgebender Kultur (regel_gruppen aus Abschnitt 5.2)
+  rel <- matrix(z[idx, ] %in% regel_gruppen[[typ_name[t]]], nrow = length(idx))
+  # Sortiert nach dem ganzen Muster der massgebenden Jahre (Jahr für Jahr, massgebend zuerst):
+  # Flächen mit demselben Rhythmus stehen so beieinander
+  idx[do.call(order, c(as.data.frame(-rel), as.data.frame(codes[idx, , drop = FALSE])))]
 }))
-verlauf <- data.frame(
-  typ = rep(typ[zeilen], times = ncol(z)),
-  zeile = rep(ave(seq_along(zeilen), typ_nr[zeilen], FUN = seq_along), times = ncol(z)),
-  jahr = rep(jahre, each = length(zeilen)),
-  gruppe = factor(ifelse(is.na(as.vector(z[zeilen, ])), "Keine Fläche", as.vector(z[zeilen, ])),
-                  names(farben))
-)
 
-ggplot(verlauf, aes(jahr, zeile, fill = gruppe)) +
+n_pro_typ <- as.integer(table(factor(typ_nr, seq_len(k))))
+feld_titel <- sprintf("%s\nRegel: %s\n%d von %s Flächen", typ_name,
+                      sub("Punkte", "Flächen", typ_regeln$regel),
+                      pmin(n_pro_typ, n_zeilen), trimws(tausender(n_pro_typ)))
+werte <- as.vector(z[zeilen, ])
+typ_zeile <- rep(typ_name[typ_nr[zeilen]], times = ncol(z))
+verlauf <- data.frame(
+  feld   = factor(rep(feld_titel[typ_nr[zeilen]], times = ncol(z)), feld_titel),
+  zeile  = rep(ave(seq_along(zeilen), typ_nr[zeilen], FUN = seq_along), times = ncol(z)),
+  jahr   = rep(jahre, each = length(zeilen)),
+  gruppe = factor(ifelse(is.na(werte), "nicht erfasst", werte), c(stufen, "nicht erfasst"))
+)
+# Massgebend für den Typ (regel_gruppen aus Abschnitt 5.2)
+massgebend <- mapply(function(t, g) g %in% regel_gruppen[[t]], typ_zeile, werte)
+# Farbe pro Kulturgruppe in zwei Stufen: voll (massgebend) und blass (übrige).
+# Die blasse Stufe ist die volle Farbe zu 45 % auf Weiss, wie im Mosaikdiagramm.
+blass <- function(col, a = 0.45) {
+  m <- grDevices::col2rgb(col) * a + 255 * (1 - a)
+  grDevices::rgb(m[1, ], m[2, ], m[3, ], maxColorValue = 255)
+}
+gruppen_seq <- c(stufen, "nicht erfasst")
+farben_seq  <- c(farben[stufen], "nicht erfasst" = "#d9d9d9")
+stufen_seq  <- as.vector(rbind(paste(gruppen_seq, "ja"), paste(gruppen_seq, "nein")))
+werte_seq   <- setNames(as.vector(rbind(farben_seq, blass(farben_seq))), stufen_seq)
+verlauf$farbe <- factor(paste(verlauf$gruppe, ifelse(massgebend, "ja", "nein")), stufen_seq)
+
+# Feldtitel selbst gezeichnet, damit sie wie im Mosaikdiagramm abgestuft sind:
+# Typ fett, Regel kursiv grau, Anzahl normal (Lage in Zeilen oberhalb des Feldes)
+feld_info <- data.frame(
+  feld   = factor(feld_titel, feld_titel),
+  name   = typ_name,
+  regel  = paste0("Regel: ", sub("Punkte", "Flächen", typ_regeln$regel)),
+  anzahl = sprintf("%d von %s Flächen", pmin(n_pro_typ, n_zeilen), trimws(tausender(n_pro_typ)))
+)
+x_titel <- min(jahre) - 0.5
+
+p_seq <- ggplot(verlauf, aes(jahr, zeile, fill = farbe)) +
   geom_raster() +
-  facet_wrap(~typ, ncol = 2, scales = "free_y") +
-  scale_fill_manual(values = farben, name = NULL, drop = TRUE) +
+  geom_text(data = feld_info, aes(x_titel, -17, label = name), inherit.aes = FALSE,
+            hjust = 0, size = 3.4, fontface = "bold", colour = "grey10") +
+  geom_text(data = feld_info, aes(x_titel, -10.5, label = regel), inherit.aes = FALSE,
+            hjust = 0, size = 3, fontface = "italic", colour = "grey45") +
+  geom_text(data = feld_info, aes(x_titel, -4.5, label = anzahl), inherit.aes = FALSE,
+            hjust = 0, size = 3, colour = "grey25") +
+  facet_wrap(~ feld, ncol = 2, scales = "free_y") +
+  coord_cartesian(ylim = c(0.5, n_zeilen + 0.5), clip = "off") +   # Titel ausserhalb des Feldes
+  scale_fill_manual(values = werte_seq, guide = "none") +
   scale_x_continuous(breaks = jahre, expand = c(0, 0)) +
   scale_y_reverse(expand = c(0, 0)) +
-  labs(title = "Sequenzen pro Fruchtfolgetyp", x = NULL, y = NULL) +
-  thema + theme(panel.grid = element_blank(), axis.text.y = element_blank(),
-                axis.text.x = element_text(angle = 90, vjust = 0.5), legend.position = "bottom")
+  labs(title = "Anbaufolgen in den Fruchtfolgetypen",
+       subtitle = paste0("Je Zeile eine Fläche, je Spalte ein Jahr; pro Typ ", n_zeilen,
+                         " zufällig gewählte Flächen\n",
+                         "Volle Farbe: für den Typ massgebende Kulturen; sortiert nach deren Rhythmus"),
+       caption = daten_quelle, x = NULL, y = NULL) +
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1,
+                                     margin = margin(b = 50)),
+        plot.caption = element_text(colour = "grey45", size = 8),
+        plot.caption.position = "plot",
+        strip.text = element_blank(),
+        panel.grid = element_blank(),
+        panel.spacing.x = unit(1, "lines"),
+        panel.spacing.y = unit(52, "pt"),
+        axis.text.y = element_blank(),
+        axis.text.x = element_text(colour = "grey30", angle = 45, hjust = 1, vjust = 1))
+
+# Eigene Legende wie im Mosaikdiagramm: pro Kulturgruppe ein volles und ein blasses Feld,
+# Spaltenbeschriftung senkrecht unten; «nicht erfasst» ist nie massgebend und steht
+# deshalb mit nur einem (blassen) Feld unter der Spaltenbeschriftung
+leg_seq <- data.frame(gruppe = rev(stufen), y = rev(seq_along(stufen)))
+leg_seq_felder <- rbind(
+  data.frame(y = leg_seq$y, x = 1, farbe = farben_seq[leg_seq$gruppe]),
+  data.frame(y = leg_seq$y, x = 2, farbe = blass(farben_seq[leg_seq$gruppe])),
+  data.frame(y = -3.4, x = 2, farbe = blass(farben_seq[["nicht erfasst"]]))
+)
+p_leg <- ggplot() +
+  geom_tile(data = leg_seq_felder, aes(x, y, fill = farbe), width = 0.9, height = 0.8) +
+  scale_fill_identity() +
+  geom_text(data = leg_seq, aes(2.75, y, label = gruppe), hjust = 0, size = 3.1, colour = "grey20") +
+  annotate("text", x = 2.75, y = -3.4, label = "nicht erfasst", hjust = 0, size = 3.1,
+           colour = "grey20") +
+  annotate("text", x = 0.55, y = length(stufen) + 1.3, label = "Kulturgruppen",
+           hjust = 0, fontface = "bold", size = 3.6, colour = "grey10") +
+  annotate("text", x = c(1, 2), y = 0.35, label = c("massgebend", "übrige"),
+           angle = 90, hjust = 1, size = 2.7, colour = "grey30") +
+  coord_fixed(xlim = c(0.5, 10), ylim = c(-4.5, length(stufen) + 2), expand = FALSE, clip = "off") +
+  theme_void()
+
+# Grafik und Legende zusammensetzen: Legende rechts neben den Feldern
+g_seq <- ggplotGrob(p_seq)
+panels <- range(g_seq$layout$t[grepl("^panel", g_seq$layout$name)])
+g_seq <- gtable::gtable_add_cols(g_seq, unit(2.1, "in"))
+g_seq <- gtable::gtable_add_grob(g_seq, ggplotGrob(p_leg), t = panels[1], b = panels[2],
+                                 l = ncol(g_seq), name = "legende")
+grid::grid.newpage()
+grid::grid.draw(g_seq)
 ```
 
-### 5.6 Kennzahlen pro Typ
+### 5.4 Kennzahlen pro Typ
 
 - **Kulturgruppen:** Anzahl verschiedener Kulturgruppen pro Punkt.
 - **Wechsel pro Jahr:** Anzahl Wechsel der Kulturgruppe, geteilt durch die Anzahl Übergänge. 1 bedeutet: jedes Jahr eine andere Kultur; 0 bedeutet: immer dieselbe.
@@ -490,11 +726,11 @@ Die Fruchtfolgetypen beschreiben, *was* auf einer Fläche angebaut wird. Dieses 
 
 ### 6.1 Übergänge von Jahr zu Jahr
 
-Die Übergangsmatrix zeigt für jede Kulturgruppe, welche Kulturgruppe im Folgejahr folgt. Gezählt werden alle Übergänge der ausgewählten Punkte. Jede Zeile ergibt 100 %. Die Diagonale zeigt, wie oft eine Kultur im Folgejahr gleich bleibt.
+Die Übergangsmatrix zeigt für jede Kulturgruppe, welche Kulturgruppe im Folgejahr folgt. Gezählt werden alle Übergänge der ausgewählten Punkte. Jede Zeile ergibt 100 %. Eingerahmt ist die Diagonale: Dort bleibt die Kultur im Folgejahr gleich. Eine Eckmarke oben rechts zeigt pro Zeile die häufigste Folgekultur, wenn die Kultur wechselt.
 
 ```{r}
-#| fig-width: 10
-#| fig-height: 7.5
+#| fig-width: 11
+#| fig-height: 8
 von <- as.vector(z[, -ncol(z)])
 nach <- as.vector(z[, -1])
 ok <- !is.na(von) & !is.na(nach)
@@ -504,42 +740,196 @@ ueb <- ueb[ueb$Freq > 0, ]
 n_von <- tapply(ueb$Freq, ueb$von, sum)
 n_von <- n_von[!is.na(n_von)]
 
-ggplot(ueb, aes(nach, von, fill = anteil)) +
-  geom_tile(colour = "white") +
-  geom_text(aes(label = ifelse(anteil >= 0.02, sprintf("%.0f", 100 * anteil), ""),
-                colour = anteil > 0.45), size = 3) +
-  scale_colour_manual(values = c(`FALSE` = "grey15", `TRUE` = "white"), guide = "none") +
-  scale_fill_gradient(low = "#eef4fb", high = "#0b3d7a", labels = function(x) paste0(round(100 * x), " %"),
-                      name = "Anteil\nder Zeile") +
-  scale_y_discrete(limits = rev(names(n_von)),
-                   labels = function(x) sprintf("%s (n = %s)", x, trimws(tausender(n_von[x])))) +
-  labs(title = "Übergangsmatrix: Kultur im Jahr t → Kultur im Jahr t + 1",
-       subtitle = sprintf("%s Übergänge; Werte in %% der Zeile, nur Werte ab 2 %% beschriftet",
-                          tausender(sum(ueb$Freq))),
-       x = "Folgejahr", y = "Jahr t") +
-  thema + theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 40, hjust = 1))
-```
-
-Häufigste Folgekultur jeder Kulturgruppe, wenn die Kultur wechselt (ohne «bleibt gleich»):
-
-```{r}
+# Häufigste Folgekultur pro Kulturgruppe, wenn die Kultur wechselt (wird in Kapitel 7 verwendet)
 folgekultur <- do.call(rbind, lapply(names(n_von), function(g) {
   u <- ueb[ueb$von == g, ]
   bleibt <- sum(u$Freq[u$nach == g]) / sum(u$Freq)
   u <- u[u$nach != g, ]
   u <- u[order(-u$Freq), ]
   a <- u$Freq / sum(u$Freq)
-  data.frame(Kultur = g, `Übergänge` = sum(n_von[g]), `Bleibt gleich` = bleibt,
-             `1. Folgekultur` = sprintf("%s (%.0f %%)", u$nach[1], 100 * a[1]),
-             `2. Folgekultur` = if (nrow(u) > 1) sprintf("%s (%.0f %%)", u$nach[2], 100 * a[2]) else "",
+  data.frame(Kultur = g, `Bleibt gleich` = bleibt,
              folge1 = as.character(u$nach[1]), folge1_anteil = a[1], check.names = FALSE)
 }))
-anzeige <- folgekultur[, 1:5]
-anzeige$`Bleibt gleich` <- sprintf("%.0f %%", 100 * anzeige$`Bleibt gleich`)
-knitr::kable(anzeige, format.args = list(big.mark = "'"), row.names = FALSE)
-```
 
-Die Prozente der Folgekulturen beziehen sich auf die Übergänge, bei denen die Kultur wechselt.
+# Lage in der Matrix: Zeilen = Jahr t (oben die erste Kulturgruppe), Spalten = Folgejahr
+zeilen_k  <- names(n_von)
+spalten_k <- stufen[stufen %in% as.character(ueb$nach)]
+ueb$x <- match(as.character(ueb$nach), spalten_k)
+ueb$y <- match(as.character(ueb$von), rev(zeilen_k))
+ueb$diagonal <- as.character(ueb$von) == as.character(ueb$nach)
+ueb$wert <- ifelse(ueb$anteil >= 0.02, ueb$anteil, NA)   # Felder unter 2 % bleiben weiss
+ueb$haeufigste <- !ueb$diagonal &
+  ueb$anteil == ave(ifelse(ueb$diagonal, -1, ueb$anteil), ueb$von, FUN = max)
+
+# Eckmarke (Dreieck) für die häufigste Folgekultur bei Wechsel
+ecke_b <- 0.25   # Schenkellänge in Feldbreiten; leicht eingerückt wegen des weissen Feldrands
+ecken <- do.call(rbind, lapply(which(ueb$haeufigste), function(i) {
+  data.frame(id = i, x = ueb$x[i] + 0.48 - c(0, ecke_b, 0),
+             y = ueb$y[i] + 0.47 - c(0, 0, ecke_b * 1.2))
+}))
+
+raster_k  <- expand.grid(x = seq_along(spalten_k), y = seq_along(zeilen_k))
+marker_z  <- data.frame(x = 0.2, y = seq_along(zeilen_k), farbe = farben[rev(zeilen_k)])
+marker_s  <- data.frame(x = seq_along(spalten_k), y = length(zeilen_k) + 0.8,
+                        farbe = farben[spalten_k])
+
+# Lesehilfe rechts neben der Matrix: ein Beispielfeld mit allen Merkmalen und Pfeilen
+lh_x <- length(spalten_k) + 2.4   # Mitte des Beispielfelds (in Feldern rechts der Matrix)
+lh_y <- 5                        # (in Zeilen von unten)
+lh_h <- 0.6                      # halbe Seitenlänge
+lh_ecke <- data.frame(x = lh_x + lh_h - 0.02 - c(0, 0.3, 0), y = lh_y + lh_h - 0.03 - c(0, 0, 0.36))
+lh_text <- data.frame(
+  x = lh_x + 1.45, y = lh_y + c(1.25, 0, -1.25),
+  label = c("häufigste Folgekultur\nbei Wechsel (Eckmarke)",
+            "Kultur bleibt gleich\n(Rahmen)",
+            "Anteil in % der Zeile\n(Zahl und Farbe)"),
+  x_ziel = c(lh_x + lh_h - 0.12, lh_x + lh_h + 0.04, lh_x + 0.22),
+  y_ziel = c(lh_y + lh_h - 0.14, lh_y - 0.3, lh_y - 0.12)
+)
+
+# Farbverlauf als kleiner Balken unter der Erklärung «Anteil in % der Zeile»
+farbe_tief <- "#eef4fb"
+farbe_hoch <- "#0b3d7a"
+wert_max   <- max(ueb$anteil)
+verlauf_n  <- 60
+verlauf_b  <- 2 / verlauf_n                     # Balken 2 Felder breit
+verlauf_k  <- data.frame(x = lh_text$x[3] + (seq_len(verlauf_n) - 0.5) * verlauf_b,
+                         y = lh_text$y[3] - 0.75,
+                         farbe = scales::seq_gradient_pal(farbe_tief, farbe_hoch)(
+                           seq(0, 1, length.out = verlauf_n)))
+verlauf_lab <- data.frame(x = lh_text$x[3] + c(0, 1, 2), y = lh_text$y[3] - 0.95,
+                          label = paste0(round(100 * wert_max * c(0, 0.5, 1)), " %"))
+
+# Drei Kernaussagen, in der Matrix mit nummerierten Markierungen hervorgehoben
+akzent  <- "#d9480f"
+gm      <- c("Getreide", "Mais")
+pausen  <- c("Rüben", "Kartoffeln", "Raps", "Sonnenblumen", "Körnerleguminosen")
+gm_anteil <- sum(ueb$Freq[ueb$nach %in% gm]) / sum(ueb$Freq)
+kw_bleibt <- ueb$anteil[ueb$diagonal & ueb$von == "Kunstwiese"]
+pause_max <- max(c(0, ueb$anteil[ueb$diagonal & ueb$von %in% pausen]))
+aussagen <- c(
+  sprintf(paste("Nach den meisten Kulturen folgt Getreide oder Mais: bei %d von %d",
+                "Kulturgruppen ist es die häufigste Folgekultur bei einem Wechsel."),
+          sum(folgekultur$folge1 %in% gm), nrow(folgekultur)),
+  sprintf(paste("Rüben, Kartoffeln, Raps, Sonnenblumen und Körnerleguminosen stehen",
+                "fast nie zwei Jahre hintereinander (höchstens %.0f %%)."), 100 * pause_max),
+  sprintf("Kunstwiese bleibt meist mehrere Jahre: %.0f %% stehen im Folgejahr wieder.",
+          100 * kw_bleibt)
+)
+aussagen <- vapply(aussagen, function(s) paste(strwrap(s, 30), collapse = "\n"), "")
+zeilen_a <- lengths(strsplit(aussagen, "\n"))
+
+# Markierung 1: Spalten Getreide und Mais
+m1 <- data.frame(xmin = min(match(gm, spalten_k)) - 0.5, xmax = max(match(gm, spalten_k)) + 0.5,
+                 ymin = 0.5, ymax = length(zeilen_k) + 0.5)
+# Markierung 2: Treppe der Diagonalfelder der Kulturen mit Anbaupause
+p_x <- match(pausen, spalten_k)
+p_y <- match(pausen, rev(zeilen_k))
+# Umriss als Treppe: oben/rechts den Feldern entlang, unten/links zurück
+m2 <- rbind(
+  do.call(rbind, lapply(seq_along(p_x), function(i)
+    data.frame(x = p_x[i] + c(-0.5, 0.5, 0.5), y = p_y[i] + c(0.5, 0.5, -0.5)))),
+  do.call(rbind, lapply(rev(seq_along(p_x)), function(i)
+    data.frame(x = p_x[i] - 0.5, y = p_y[i] + c(-0.5, 0.5))))
+)
+# Markierung 3: Kunstwiese bleibt Kunstwiese
+kw_x <- match("Kunstwiese", spalten_k)
+kw_y <- match("Kunstwiese", rev(zeilen_k))
+m3 <- data.frame(xmin = kw_x - 0.5, xmax = kw_x + 0.5, ymin = kw_y - 0.5, ymax = kw_y + 0.5)
+# Nummern an den Markierungen
+nummern <- data.frame(
+  nr = c("1", "2", "3"),
+  x  = c(m1$xmax, max(p_x) + 0.5, m3$xmax),
+  y  = c(m1$ymin, min(p_y) - 0.5, m3$ymin)
+)
+
+# Liste der Kernaussagen rechts oben
+ka_x <- lh_x - lh_h                       # linker Rand wie die Lesehilfe
+ka_y <- length(zeilen_k) + 0.1 - cumsum(c(0, head(zeilen_a, -1) * 0.27 + 0.55))
+kernaussagen <- data.frame(nr = c("1", "2", "3"), x = ka_x + 0.2, y = ka_y,
+                           text_x = ka_x + 0.55, label = aussagen)
+
+ggplot(ueb) +
+  geom_tile(data = raster_k, aes(x, y), fill = "white", colour = "grey90", linewidth = 0.3) +
+  geom_tile(data = ueb[!is.na(ueb$wert), ], aes(x, y, fill = wert), colour = "white", linewidth = 0.6) +
+  geom_tile(data = ueb[ueb$diagonal, ], aes(x, y), fill = NA, colour = "grey15", linewidth = 0.7) +
+  # Häufigste Folgekultur bei Wechsel: kleines Dreieck in der oberen rechten Ecke
+  geom_polygon(data = ecken, aes(x, y, group = id), fill = "grey10", colour = "white", linewidth = 0.3) +
+  geom_text(aes(x, y, label = ifelse(is.na(wert) & !diagonal, "", ifelse(anteil < 0.005, "<1", sprintf("%.0f", 100 * anteil))),
+                colour = anteil > 0.45, fontface = ifelse(haeufigste, "bold", "plain")),
+            size = 3.1) +
+  # Kernaussagen: Markierungen in der Matrix mit Nummern
+  annotate("rect", xmin = m1$xmin, xmax = m1$xmax, ymin = m1$ymin, ymax = m1$ymax,
+           fill = NA, colour = akzent, linewidth = 1.1, linetype = "22") +
+  geom_polygon(data = m2, aes(x, y), fill = NA, colour = akzent, linewidth = 1.1) +
+  annotate("rect", xmin = m3$xmin, xmax = m3$xmax, ymin = m3$ymin, ymax = m3$ymax,
+           fill = NA, colour = akzent, linewidth = 1.1) +
+  geom_point(data = nummern, aes(x, y), shape = 21, size = 6.5, fill = akzent,
+             colour = "white", stroke = 0.8) +
+  geom_text(data = nummern, aes(x, y, label = nr), colour = "white", fontface = "bold",
+            size = 3.3) +
+  # Kernaussagen: Liste rechts oben
+  annotate("text", x = ka_x, y = length(zeilen_k) + 0.6, label = "Kernaussagen", hjust = 0,
+           fontface = "bold", size = 3.6, colour = "grey10") +
+  geom_point(data = kernaussagen, aes(x, y - 0.12), shape = 21, size = 5.5, fill = akzent,
+             colour = "white", stroke = 0.6) +
+  geom_text(data = kernaussagen, aes(x, y - 0.12, label = nr), colour = "white",
+            fontface = "bold", size = 2.9) +
+  geom_text(data = kernaussagen, aes(text_x, y, label = label), hjust = 0, vjust = 1,
+            size = 2.8, lineheight = 0.95, colour = "grey20") +
+  # Farbmarker der Kulturgruppen bei den Zeilen- und Spaltennamen
+  geom_tile(data = marker_z, aes(x, y), fill = marker_z$farbe, width = 0.25, height = 0.6) +
+  geom_tile(data = marker_s, aes(x, y), fill = marker_s$farbe, width = 0.6, height = 0.25) +
+  # Anzahl Übergänge pro Zeile als eigene, dezente Spalte rechts der Matrix
+  annotate("text", x = length(spalten_k) + 0.6, y = length(zeilen_k) + 0.8, label = "Übergänge",
+           hjust = 0, size = 2.6, colour = "grey45") +
+  annotate("text", x = length(spalten_k) + 0.6, y = seq_along(zeilen_k),
+           label = trimws(tausender(n_von[rev(zeilen_k)])), hjust = 0, size = 2.7,
+           colour = "grey45") +
+  # Lesehilfe
+  annotate("text", x = lh_x - lh_h, y = lh_y + 2, label = "Lesehilfe", hjust = 0, vjust = 0,
+           fontface = "bold", size = 3.6, colour = "grey10") +
+  annotate("rect", xmin = lh_x - lh_h, xmax = lh_x + lh_h, ymin = lh_y - lh_h, ymax = lh_y + lh_h,
+           fill = "#8ea3c8", colour = "grey15", linewidth = 0.7) +
+  geom_polygon(data = lh_ecke, aes(x, y), fill = "grey10", colour = "white", linewidth = 0.3) +
+  annotate("text", x = lh_x, y = lh_y, label = "42", size = 3.1, fontface = "bold",
+           colour = "grey15") +
+  geom_segment(data = lh_text, aes(x = x - 0.06, y = y, xend = x_ziel, yend = y_ziel),
+               colour = "grey40", linewidth = 0.35,
+               arrow = arrow(length = unit(4, "pt"), type = "closed")) +
+  geom_text(data = lh_text, aes(x, y, label = label), hjust = 0, size = 2.8,
+            colour = "grey25", lineheight = 0.95) +
+  # Farbverlauf direkt beim Text «Anteil in % der Zeile»
+  geom_tile(data = verlauf_k, aes(x, y), fill = verlauf_k$farbe, width = verlauf_b + 0.002,
+            height = 0.22) +
+  geom_text(data = verlauf_lab, aes(x, y, label = label), size = 2.5, colour = "grey40",
+            vjust = 1) +
+  scale_colour_manual(values = c(`FALSE` = "grey15", `TRUE` = "white"), guide = "none") +
+  scale_fill_gradient(low = farbe_tief, high = farbe_hoch, limits = c(0, wert_max),
+                      na.value = NA, guide = "none") +
+  scale_x_continuous(breaks = seq_along(spalten_k), labels = spalten_k, position = "top",
+                     expand = c(0, 0)) +
+  scale_y_continuous(breaks = seq_along(zeilen_k), expand = c(0, 0),
+                     labels = rev(zeilen_k)) +
+  coord_cartesian(xlim = c(0.5, length(spalten_k) + 0.5),
+                  ylim = c(0.5, length(zeilen_k) + 0.5), clip = "off") +
+  labs(title = "Auf fast jede Kultur folgt Getreide oder Mais",
+       subtitle = sprintf("Anteil der Folgekulturen in %% jeder Zeile; %s Übergänge 2017–2025",
+                          tausender(sum(ueb$Freq))),
+       caption = daten_quelle, x = "Kultur im Folgejahr", y = "Kultur im Jahr t") +
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.title.position = "panel",                # Titel mittig über der Matrix
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1),
+        plot.caption = element_text(colour = "grey45", size = 8, margin = margin(t = 16)),
+        plot.caption.position = "plot",
+        panel.grid = element_blank(),
+        axis.text = element_text(colour = "grey20"),
+        axis.text.x.top = element_text(angle = 40, hjust = 0, vjust = 0, margin = margin(b = 24)),
+        axis.text.y.left = element_text(margin = margin(r = 26)),
+        axis.title = element_text(colour = "grey30", size = 9),
+        plot.margin = margin(5.5, 215, 5.5, 5.5))     # Platz für die Lesehilfe
+```
 
 ### 6.2 Häufige Dreierfolgen
 
@@ -547,7 +937,7 @@ Welche Abfolgen von drei Kulturen sind verbreitet? Grundlage sind die Kulturfolg
 
 ```{r}
 #| fig-width: 9
-#| fig-height: 7
+#| fig-height: 8
 kulturfolge <- lapply(seq_len(nrow(z)), function(i) {
   x <- z[i, ]
   rle(x[!is.na(x)])$values
@@ -560,20 +950,78 @@ dreier_pro_punkt <- lapply(kulturfolge, function(v) {
 n_unter_drei <- sum(lengths(kulturfolge) < 3)
 
 verbreitung <- sort(table(unlist(dreier_pro_punkt)), decreasing = TRUE) / nrow(z)
-top_kf <- head(verbreitung, 25)
+top_kf <- head(verbreitung, 25)   # wird in Kapitel 7 verwendet
 top_kf <- data.frame(abfolge = names(top_kf), anteil = as.numeric(top_kf))
-top_kf$abfolge <- factor(top_kf$abfolge, rev(top_kf$abfolge))
 
-ggplot(top_kf, aes(anteil, abfolge)) +
-  geom_col(fill = "#2a78d6", width = 0.7) +
-  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.12)),
-                     labels = function(x) paste0(round(100 * x), " %")) +
-  labs(title = "Die 25 verbreitetsten Dreierfolgen",
-       subtitle = sprintf("Anteil der %s ausgewählten Punkte, deren Kulturfolge die Dreierfolge enthält",
-                          tausender(nrow(z))),
-       x = "Verbreitung", y = NULL) +
-  thema + theme(panel.grid.major.y = element_blank())
+# Grafik: die häufigsten Dreierfolgen, gruppiert nach den beteiligten Kulturen («Kreislauf»).
+# Dreierfolgen mit denselben Kulturen sind oft derselbe Kreislauf, nur in einem anderen Jahr
+# angeschnitten (z. B. Kunstwiese → Mais → Getreide und Mais → Getreide → Kunstwiese).
+n_dreier <- 18
+kreis_df <- head(top_kf, n_dreier)
+teile <- strsplit(kreis_df$abfolge, " → ")
+kreis_df$kreis <- vapply(teile, function(v) paste(stufen[stufen %in% v], collapse = "|"), "")
+# Name des Kreislaufs aus der häufigsten Abfolge der Gruppe (kreis_df ist absteigend sortiert)
+erste <- !duplicated(kreis_df$kreis)
+kreis_namen <- setNames(vapply(teile[erste], function(v) paste(unique(v), collapse = " – "), ""),
+                        kreis_df$kreis[erste])
+# Gesamtverbreitung je Kreislauf: Anteil der Flächen mit mindestens einer Dreierfolge
+# aus diesen Kulturen (alle Dreierfolgen, nicht nur die gezeigten)
+alle_dreier <- names(verbreitung)
+dreier_kreis <- setNames(vapply(strsplit(alle_dreier, " → "),
+                                function(v) paste(stufen[stufen %in% v], collapse = "|"), ""),
+                         alle_dreier)
+kreise_pro_punkt <- lapply(dreier_pro_punkt, function(d) unique(dreier_kreis[d]))
+kreis_total <- vapply(names(kreis_namen), function(kr)
+  mean(vapply(kreise_pro_punkt, function(k) kr %in% k, logical(1))), numeric(1))
+kreis_namen[] <- sprintf("%s  (%.0f %% der Flächen)", kreis_namen, 100 * kreis_total)
+kreis_df$kreis_name <- factor(kreis_namen[kreis_df$kreis],
+                              kreis_namen[order(-kreis_total)])   # Blöcke nach Gesamtverbreitung
+kreis_df <- kreis_df[order(kreis_df$kreis_name, -kreis_df$anteil), ]
+kreis_df$abfolge <- factor(kreis_df$abfolge, rev(kreis_df$abfolge))
+
+# Farbkästchen für die drei Kulturen jeder Abfolge
+kurz <- c("Körnerleguminosen" = "Legum.", "Sonnenblumen" = "Sonnenbl.",
+          "Übrige Ackerkulturen" = "Übrige", "Dauergrünland" = "Dauergr.",
+          "Andere Nutzung" = "Andere")
+chip_b <- 0.034                                   # Breite eines Kästchens (Achseneinheiten)
+chip_x <- -0.115 + (0:2) * (chip_b + 0.003)       # Mitte der drei Kästchen
+teile <- strsplit(as.character(kreis_df$abfolge), " → ")
+chips <- data.frame(
+  abfolge    = rep(kreis_df$abfolge, each = 3),
+  kreis_name = rep(kreis_df$kreis_name, each = 3),
+  x          = rep(chip_x, times = nrow(kreis_df)),
+  kultur     = unlist(teile)
+)
+chips$label  <- ifelse(chips$kultur %in% names(kurz), kurz[chips$kultur], chips$kultur)
+chips$farbe  <- farben[chips$kultur]
+chips$schrift <- ifelse(chips$kultur %in% hell, "grey15", "white")
+
+ggplot(kreis_df, aes(anteil, abfolge)) +
+  geom_col(fill = "#3d7ea6", width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.15, size = 3,
+            colour = "grey20") +
+  geom_tile(data = chips, aes(x, abfolge), fill = chips$farbe, width = chip_b, height = 0.78) +
+  geom_text(data = chips, aes(x, abfolge, label = label), colour = chips$schrift, size = 2.5) +
+  facet_wrap(~ kreis_name, ncol = 1, scales = "free_y", space = "free_y") +
+  scale_x_continuous(breaks = seq(0, 0.3, 0.05), labels = function(x) paste0(round(100 * x), " %"),
+                     expand = expansion(mult = c(0, 0.08))) +
+  labs(title = "Wenige Kreisläufe prägen die Fruchtfolgen",
+       subtitle = paste0("Die ", n_dreier, " häufigsten Abfolgen von drei Kulturen, ",
+                         "gruppiert nach den beteiligten Kulturen\n",
+                         "Verbreitung: Anteil der Flächen, deren Abfolge die Dreierfolge ",
+                         "mindestens einmal enthält (eine Fläche kann mehrere enthalten)"),
+       caption = daten_quelle, x = "Verbreitung", y = NULL) +
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1),
+        plot.caption = element_text(colour = "grey45", size = 8),
+        plot.caption.position = "plot",
+        strip.text = element_text(face = "bold", hjust = 0, colour = "grey15"),
+        panel.grid.major.y = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.spacing.y = unit(0.6, "lines"),
+        axis.text.y = element_blank(),
+        axis.title.x = element_text(colour = "grey30", size = 9))
 ```
 
 `r tausender(n_unter_drei)` Punkte (`r sprintf("%.1f %%", 100 * n_unter_drei / nrow(z))`) haben eine Kulturfolge mit weniger als drei Einträgen, z. B. eine Kunstwiese über die ganze Zeit oder nur einen einzigen Wechsel. Sie enthalten keine Dreierfolge.
@@ -595,7 +1043,7 @@ knitr::kable(typische_abfolgen, row.names = FALSE)
 
 Die bisherigen Abschnitte betrachten die Kulturen. Hier geht es um die Nutzungsabfolge (Kapitel 4): Wie oft wechselt eine Fläche zwischen Fruchtfolgefläche, Dauergrünland und anderer Nutzung (z. B. Dauerkulturen, Gehölze, Siedlung)? Betrachtet werden alle Punkte, die mindestens ein Jahr in einer Fruchtfolgefläche liegen, nicht nur die Auswahl aus Kapitel 3. Sonst würden gerade die Flächen fehlen, die die Fruchtfolgefläche verlassen. Fehlende Jahre werden übersprungen.
 
-Ein Wechsel von Kunstwiese zu Dauergrünland kann auch eine administrative Umteilung sein, ohne Änderung auf dem Feld. Das gilt besonders nach mehreren Jahren Kunstwiese (siehe Abschnitt 8.4).
+Ein Wechsel von Kunstwiese zu Dauergrünland kann auch eine administrative Umteilung sein, ohne Änderung auf dem Feld. Das gilt besonders nach mehreren Jahren Kunstwiese.
 
 ```{r}
 klasse3 <- c(setNames(rep("Fruchtfolgefläche", length(stufen_ff)), stufen_ff),
@@ -675,7 +1123,7 @@ data.frame(Typ = typ_name, Regel = typ_regeln$regel, Anteil = prozent(typen_info
            check.names = FALSE) |> knitr::kable()
 ```
 
-Die Ackertypen wechseln fast jedes Jahr die Kultur (`r sprintf("%.2f", min(wr[sprintf("T%d: %s", match(acker_typen, typ_regeln$name), acker_typen)]))` bis `r sprintf("%.2f", max(wr[sprintf("T%d: %s", match(acker_typen, typ_regeln$name), acker_typen)]))` Wechsel pro Jahr, Abschnitt 5.6). Langjährige Kunstwiesen und Gemüseflächen wechseln deutlich seltener, weil Kunstwiese und Gemüse oft mehrere Jahre hintereinander stehen.
+Die Ackertypen wechseln fast jedes Jahr die Kultur (`r sprintf("%.2f", min(wr[sprintf("T%d: %s", match(acker_typen, typ_regeln$name), acker_typen)]))` bis `r sprintf("%.2f", max(wr[sprintf("T%d: %s", match(acker_typen, typ_regeln$name), acker_typen)]))` Wechsel pro Jahr, Abschnitt 5.4). Langjährige Kunstwiesen und Gemüseflächen wechseln deutlich seltener, weil Kunstwiese und Gemüse oft mehrere Jahre hintereinander stehen.
 
 **Abfolgen.** Die Übergangsmatrix (Abschnitt 6.1) zeigt die typischen Folgen von Jahr zu Jahr: `r folge_text("Getreide")`, `r folge_text("Mais")` und `r folge_text("Kunstwiese")`. Getreide bleibt in `r prozent(bleibt[["Getreide"]])` der Fälle im Folgejahr Getreide, Kunstwiese in `r prozent(bleibt[["Kunstwiese"]])` der Fälle Kunstwiese. Die verbreitetsten Dreierfolgen sind (Abschnitt 6.2):
 
@@ -687,7 +1135,7 @@ Die Ackertypen wechseln fast jedes Jahr die Kultur (`r sprintf("%.2f", min(wr[sp
 
 **Grenzen.**
 
-- **Gesetzte Schwellen:** Die Typen beruhen auf fachlich begründeten, aber gesetzten Schwellen. Werden die Schwellen um ein Anbaujahr verschoben, wechseln im Mittel `r sprintf("%.0f %%", 100 * mean(wechselt))` der Punkte den Typ (Abschnitt 5.3). Einzelne Typen, vor allem die Ackertypen, schwanken dabei um mehrere Prozentpunkte. Die Anteile sind deshalb als Grössenordnung zu lesen, nicht als exakte Werte.
+- **Gesetzte Schwellen:** Die Typen beruhen auf fachlich begründeten, aber gesetzten Schwellen. Werden die Schwellen um ein Anbaujahr verschoben, wechseln im Mittel `r sprintf("%.0f %%", 100 * mean(wechselt))` der Punkte den Typ (Abschnitt 5.1). Einzelne Typen, vor allem die Ackertypen, schwanken dabei um mehrere Prozentpunkte. Die Anteile sind deshalb als Grössenordnung zu lesen, nicht als exakte Werte.
 - **Kurze Sequenzen:** Je nach Gemeinde umfasst eine Sequenz nur 5 bis 9 Jahre. Eine vierjährige Fruchtfolge ist darin höchstens zweimal zu sehen. Ob eine Kultur regelmässig oder nur einmal angebaut wird, lässt sich nur begrenzt unterscheiden.
 - **Übergangsphase 2017–2018:** Die Nutzungsflächen wurden gemeindeweise eingeführt. In diesen Jahren fehlen Daten für einen Teil der Gemeinden. Die Sequenzen beginnen deshalb nicht überall im gleichen Jahr.
 - **Administrative Umteilungen:** Wechsel zwischen Kunstwiese und Dauergrünland können auch eine Umteilung ohne Änderung auf dem Feld sein.
@@ -748,7 +1196,7 @@ Da eine Phase mit bekanntem Beginn frühestens 2018 beginnt, sind höchstens 8 J
 
 ```{r}
 #| fig-width: 8
-#| fig-height: 4.5
+#| fig-height: 5
 kw_bekannt <- phasen[phasen$beginn_bekannt, ]
 km <- survfit(Surv(dauer, ende_beobachtet) ~ 1, data = kw_bekannt)
 
@@ -764,18 +1212,59 @@ noch_bestehend <- function(t) summary(km, times = t, extend = TRUE)$surv
 km_kurve <- data.frame(dauer = c(0, km$time), bestehend = c(1, km$surv),
                        unten = c(1, km$lower), oben = c(1, km$upper))
 
-ggplot(km_kurve, aes(dauer, bestehend)) +
-  geom_step(aes(y = unten), colour = "grey60", linetype = "dashed") +
-  geom_step(aes(y = oben), colour = "grey60", linetype = "dashed") +
-  geom_step(colour = "#7cc242", linewidth = 1.2) +
-  geom_hline(yintercept = 0.5, colour = "grey40", linetype = "dotted") +
-  scale_x_continuous(breaks = 0:max(km$time)) +
-  scale_y_continuous(labels = function(x) paste0(round(100 * x), " %"), limits = c(0, 1)) +
-  labs(title = "Wie lange bleibt eine Kunstwiese bestehen?",
-       subtitle = sprintf("%s Kunstwiesenphasen mit bekanntem Beginn; Median: %s Jahre, Mittel: %.1f Jahre (gestrichelt: 95-%%-Vertrauensband)",
+# Grafik: Stufen als Flächen (Fläche unter der Kurve = mittlere Dauer bis tau)
+km_stufen <- data.frame(von = km_kurve$dauer, bis = c(km_kurve$dauer[-1], tau),
+                        bestehend = km_kurve$bestehend)
+km_stufen <- km_stufen[km_stufen$bis > km_stufen$von, ]
+km_stufen$label <- sprintf("%.0f %%", 100 * km_stufen$bestehend)
+# Anzahl Phasen unter Beobachtung zu Beginn jedes Jahres
+jahre_km <- 0:(tau - 1)
+unter_beob <- summary(km, times = jahre_km, extend = TRUE)$n.risk
+kw_gruen <- farben[["Kunstwiese"]]
+
+ggplot(km_stufen) +
+  geom_rect(aes(xmin = von, xmax = bis, ymin = 0, ymax = bestehend),
+            fill = kw_gruen, alpha = 0.25) +
+  geom_step(data = km_kurve, aes(dauer, bestehend), colour = kw_gruen, linewidth = 1.2) +
+  geom_segment(data = km_stufen[nrow(km_stufen), ], aes(x = von, xend = bis,
+               y = bestehend, yend = bestehend), colour = kw_gruen, linewidth = 1.2) +
+  # Werte an den Stufen
+  geom_text(aes((von + bis) / 2, bestehend, label = label), vjust = -0.6, size = 3.2,
+            colour = "grey20") +
+  # Median
+  geom_hline(yintercept = 0.5, colour = "grey50", linetype = "dotted") +
+  annotate("segment", x = median_dauer, xend = median_dauer, y = 0.5, yend = 0,
+           colour = "grey30", linetype = "dashed") +
+  annotate("point", x = median_dauer, y = 0.5, size = 3, colour = "grey15") +
+  annotate("label", x = median_dauer + 0.08, y = 0.5, hjust = 0, vjust = -0.4, size = 3.2,
+           label = sprintf("Median: %s Jahre", format(median_dauer)), fill = "white",
+           border.colour = NA, colour = "grey15") +
+  # Anzahl unter Beobachtung unter der x-Achse
+  annotate("text", x = jahre_km + 0.5, y = -0.13, label = tausender(unter_beob),
+           size = 2.7, colour = "grey45") +
+  annotate("text", x = -0.1, y = -0.13, label = "unter Beobachtung:", hjust = 1,
+           size = 2.7, colour = "grey45") +
+  scale_x_continuous(breaks = 0:tau, expand = c(0, 0)) +
+  scale_y_continuous(labels = function(x) paste0(round(100 * x), " %"),
+                     breaks = seq(0, 1, 0.25), expand = expansion(mult = c(0, 0.05))) +
+  coord_cartesian(ylim = c(0, 1.05), clip = "off") +
+  labs(title = sprintf("Die meisten Kunstwiesen bleiben zwei Jahre oder länger"),
+       subtitle = sprintf(paste0("%s Kunstwiesenphasen mit bekanntem Beginn, 2018–2025 (Kaplan-Meier-Schätzung)\n",
+                                 "Median %s Jahre, mittlere Dauer %.1f Jahre (= grüne Fläche)"),
                           tausender(nrow(kw_bekannt)), format(median_dauer), mittel_dauer),
+       caption = daten_quelle,
        x = "Jahre seit Beginn der Kunstwiese", y = "noch bestehend") +
-  thema
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1),
+        plot.caption = element_text(colour = "grey45", size = 8, margin = margin(t = 10)),
+        plot.caption.position = "plot",
+        panel.grid.minor = element_blank(),
+        panel.grid.major.x = element_blank(),
+        axis.text = element_text(colour = "grey20"),
+        axis.title = element_text(colour = "grey30", size = 9),
+        axis.title.x = element_text(margin = margin(t = 30)),
+        plot.margin = margin(5.5, 10, 5.5, 60))
 
 data.frame(
   Kennzahl = c("Phasen mit bekanntem Beginn", "davon beendet", "Median (Jahre)",
@@ -783,15 +1272,6 @@ data.frame(
   Wert = c(tausender(nrow(kw_bekannt)), tausender(sum(kw_bekannt$ende_beobachtet)),
            format(median_dauer), sprintf("%.2f", mittel_dauer), sprintf("%.2f", mittel_se))
 ) |> knitr::kable()
-```
-
-Anteil der Kunstwiesen, die nach *t* Jahren noch bestehen:
-
-```{r}
-s <- summary(km, times = sort(unique(km$time)))
-data.frame(Jahre = s$time, `Noch bestehend` = sprintf("%.0f %%", 100 * s$surv),
-           `Unter Beobachtung` = s$n.risk, Beendet = s$n.event, check.names = FALSE) |>
-  knitr::kable(format.args = list(big.mark = "'"))
 ```
 
 Beobachtete Dauer der Phasen mit unbekanntem Beginn. Diese Kunstwiesen bestanden mindestens so lange. Viele davon sind Kunstwiesen, die schon vor Beginn der Zeitreihe angelegt wurden:
@@ -808,7 +1288,7 @@ table(`Dauer (mindestens)` = phasen$dauer[!phasen$beginn_bekannt],
 
 ```{r}
 #| fig-width: 10
-#| fig-height: 5
+#| fig-height: 4.5
 beendet <- phasen[phasen$ende_beobachtet, ]
 
 umfeld <- rbind(
@@ -821,33 +1301,52 @@ umfeld$anteil <- umfeld$Freq / ave(umfeld$Freq, umfeld$seite, FUN = sum)
 umfeld <- umfeld[umfeld$Freq > 0, ]
 n_seite <- tapply(umfeld$Freq, umfeld$seite, sum)
 
-ggplot(umfeld, aes(anteil, gruppe, fill = gruppe)) +
-  geom_col(width = 0.7) +
-  geom_text(aes(label = sprintf("%.1f %%", 100 * anteil)), hjust = -0.1, size = 3) +
-  facet_wrap(~seite, labeller = as_labeller(function(x) sprintf("%s, n = %s", x, trimws(tausender(n_seite[x]))))) +
-  scale_fill_manual(values = farben, guide = "none") +
-  scale_y_discrete(limits = rev) +
-  scale_x_continuous(labels = function(x) paste0(round(100 * x), " %"),
-                     expand = expansion(mult = c(0, 0.2))) +
-  labs(title = "Kulturen vor und nach der Kunstwiese", x = "Anteil der Kunstwiesenphasen", y = NULL) +
-  thema + theme(panel.grid.major.y = element_blank())
-```
-
-```{r}
+# Anteile vorher/nachher (werden in Kapitel 9 verwendet)
 vor_tab <- sort(table(kw_bekannt$vorher), decreasing = TRUE)
 nach_tab <- sort(table(beendet$nachher), decreasing = TRUE)
 anteil_vor <- prop.table(vor_tab)
 anteil_nach <- prop.table(nach_tab)
 
-zeilen_vn <- union(names(vor_tab), names(nach_tab))
-data.frame(
-  Kulturgruppe = zeilen_vn,
-  `Davor: Phasen` = as.integer(vor_tab[zeilen_vn]),
-  `Davor: Anteil` = sprintf("%.1f %%", 100 * as.numeric(anteil_vor[zeilen_vn])),
-  `Danach: Phasen` = as.integer(nach_tab[zeilen_vn]),
-  `Danach: Anteil` = sprintf("%.1f %%", 100 * as.numeric(anteil_nach[zeilen_vn])),
-  check.names = FALSE
-) |> knitr::kable(format.args = list(big.mark = "'"))
+# Schmetterlingsdiagramm: Kulturen unter 3 % auf beiden Seiten werden zu «Übrige»
+gross <- unique(as.character(umfeld$gruppe[umfeld$anteil >= 0.03]))
+gruppen_uf <- c(stufen[stufen %in% gross], "Übrige")
+umfeld$gruppe2 <- ifelse(as.character(umfeld$gruppe) %in% gross, as.character(umfeld$gruppe), "Übrige")
+schmetterling <- aggregate(anteil ~ seite + gruppe2, data = umfeld, FUN = sum)
+schmetterling$y <- match(schmetterling$gruppe2, rev(gruppen_uf))
+schmetterling$links <- grepl("^Davor", schmetterling$seite)
+luecke_m <- 0.13                                  # Platz für die Namen in der Mitte
+schmetterling$x0 <- ifelse(schmetterling$links, -luecke_m, luecke_m)
+schmetterling$x1 <- ifelse(schmetterling$links, -luecke_m - schmetterling$anteil,
+                           luecke_m + schmetterling$anteil)
+farben_uf <- c(farben, "Übrige" = "#bdbdbd")
+schmetterling$farbe <- farben_uf[schmetterling$gruppe2]
+seiten_titel <- data.frame(
+  x = c(-luecke_m, luecke_m), hjust = c(1, 0),
+  label = sprintf(c("Davor (Vorkultur)\n%s Phasen", "Danach (Folgenutzung)\n%s Phasen"),
+                  trimws(tausender(n_seite[c("Davor (Vorkultur)", "Danach (Folgenutzung)")])))
+)
+
+ggplot(schmetterling) +
+  geom_rect(aes(xmin = pmin(x0, x1), xmax = pmax(x0, x1), ymin = y - 0.36, ymax = y + 0.36),
+            fill = schmetterling$farbe) +
+  geom_text(aes(x1, y, label = sprintf("%.0f %%", 100 * anteil),
+                hjust = ifelse(links, 1.15, -0.15)), size = 3.2, colour = "grey20") +
+  annotate("text", x = 0, y = seq_along(gruppen_uf), label = rev(gruppen_uf), size = 3.4,
+           colour = "grey15") +
+  geom_text(data = seiten_titel, aes(x, length(gruppen_uf) + 0.9, label = label, hjust = hjust),
+            size = 3.3, fontface = "bold", colour = "grey20", lineheight = 1) +
+  scale_x_continuous(limits = c(-luecke_m - 0.85, luecke_m + 0.85)) +
+  coord_cartesian(clip = "off") +
+  labs(title = "Kunstwiese folgt meist auf Getreide und wird meist von Mais abgelöst",
+       subtitle = "Anteil der Kunstwiesenphasen nach Kultur im Jahr davor und danach; Kulturen unter 3 % als «Übrige»",
+       caption = daten_quelle, x = NULL, y = NULL) +
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", margin = margin(b = 30)),
+        plot.caption = element_text(colour = "grey45", size = 8),
+        plot.caption.position = "plot",
+        panel.grid = element_blank(),
+        axis.text = element_blank())
 ```
 
 **Vorkultur und Folgenutzung zusammen.** Häufigste Kombinationen bei Phasen, deren Beginn und Ende beobachtet sind:
@@ -861,45 +1360,6 @@ data.frame(Abfolge = names(top_kombi), Phasen = as.integer(top_kombi),
   knitr::kable(format.args = list(big.mark = "'"))
 ```
 
-### 8.4 Folgenutzung nach Dauer der Kunstwiese
-
-Ob eine Kunstwiese in die Ackerfruchtfolge zurückkehrt oder als Dauergrünland weitergeführt wird, hängt von ihrer Dauer ab. Ein Wechsel zu Dauergrünland nach mehreren Jahren kann auch eine administrative Umteilung einer älteren Kunstwiese sein, ohne Änderung auf dem Feld.
-
-```{r}
-#| fig-width: 9
-#| fig-height: 5
-beendet$dauer_klasse <- factor(ifelse(beendet$dauer >= 6, "6+", beendet$dauer), c(1:5, "6+"))
-
-folge <- as.data.frame(table(dauer = beendet$dauer_klasse, nachher = factor(beendet$nachher, stufen)))
-folge <- folge[folge$Freq > 0, ]
-n_dauer <- table(beendet$dauer_klasse)
-n_dauer <- n_dauer[n_dauer > 0]
-
-ggplot(folge, aes(dauer, Freq, fill = nachher)) +
-  geom_col(position = position_fill(reverse = TRUE), width = 0.7) +
-  geom_text(data = data.frame(dauer = names(n_dauer), n = as.integer(n_dauer)),
-            aes(dauer, 1.03, label = paste("n =", trimws(tausender(n)))), inherit.aes = FALSE, size = 3) +
-  scale_fill_manual(values = farben, name = "Folgenutzung") +
-  scale_y_continuous(labels = function(x) paste0(round(100 * x), " %"), breaks = seq(0, 1, 0.25)) +
-  labs(title = "Folgenutzung nach Dauer der Kunstwiese",
-       subtitle = "Kunstwiesenphasen mit beobachtetem Ende (alle, auch mit unbekanntem Beginn)",
-       x = "Dauer der Kunstwiese (Jahre)", y = NULL) +
-  thema + theme(panel.grid.major.x = element_blank())
-```
-
-Dauer der abgeschlossenen Phasen (Beginn und Ende beobachtet) nach Folgenutzung, zusammengefasst zu Fruchtfolgefläche, Dauergrünland und anderer Nutzung. Weil nur abgeschlossene Phasen zählen, sind diese Dauern kürzer als die Kaplan-Meier-Schätzung in Abschnitt 8.2: Lange Kunstwiesen enden seltener innerhalb der Beobachtungszeit.
-
-```{r}
-komplett$folge3 <- factor(unname(klasse3[komplett$nachher]), stufen3)
-data.frame(
-  Folgenutzung = levels(komplett$folge3),
-  Phasen = as.integer(table(komplett$folge3)),
-  `Mittlere Dauer (Jahre)` = as.numeric(tapply(komplett$dauer, komplett$folge3, mean)),
-  `Median (Jahre)` = as.numeric(tapply(komplett$dauer, komplett$folge3, median)),
-  check.names = FALSE
-) |> knitr::kable(digits = 1, format.args = list(big.mark = "'"))
-```
-
 ------------------------------------------------------------------------
 
 ## 9. Antwort auf FF-AG-1b
@@ -911,9 +1371,6 @@ top_vor <- head(anteil_vor, 3)
 top_nach <- head(anteil_nach, 3)
 nach3 <- prop.table(table(factor(unname(klasse3[beendet$nachher]), stufen3)))
 liste <- function(a) paste(sprintf("%s (%s)", names(a), fmt_anteil(as.numeric(a))), collapse = ", ")
-anteil_dg <- function(sel) mean(beendet$nachher[sel] == "Dauergrünland")
-dg_kurz <- anteil_dg(beendet$dauer <= 2)
-dg_lang <- anteil_dg(beendet$dauer >= 5)
 ```
 
 **Wie lange bleiben temporäre Kunstwiesen durchschnittlich in einer Fruchtfolge bestehen und welche Kulturen treten davor und danach auf?**
@@ -922,7 +1379,7 @@ dg_lang <- anteil_dg(beendet$dauer >= 5)
 
 **Davor.** Die häufigsten Vorkulturen sind `r liste(top_vor)` (Abschnitt 8.3). Die Kunstwiese wird also meist nach einer Ackerkultur angesät.
 
-**Danach.** Die häufigsten Folgenutzungen sind `r liste(top_nach)`. Zusammengefasst kehren `r fmt_anteil(nach3[["Fruchtfolgefläche"]])` der beendeten Kunstwiesen in eine Ackerkultur zurück, `r fmt_anteil(nach3[["Dauergrünland"]])` gehen in Dauergrünland über und `r sprintf("%.1f %%", 100 * nach3[["Andere Nutzung"]])` in eine andere Nutzung. Die häufigste vollständige Abfolge ist `r names(kombi)[1]` (`r sprintf("%.1f %%", 100 * kombi[[1]] / nrow(komplett))` der abgeschlossenen Phasen). Je länger eine Kunstwiese besteht, desto häufiger folgt Dauergrünland statt einer Ackerkultur: nach höchstens zwei Jahren in `r fmt_anteil(dg_kurz)` der Fälle, nach fünf und mehr Jahren in `r fmt_anteil(dg_lang)` (Abschnitt 8.4).
+**Danach.** Die häufigsten Folgenutzungen sind `r liste(top_nach)`. Zusammengefasst kehren `r fmt_anteil(nach3[["Fruchtfolgefläche"]])` der beendeten Kunstwiesen in eine Ackerkultur zurück, `r fmt_anteil(nach3[["Dauergrünland"]])` gehen in Dauergrünland über und `r sprintf("%.1f %%", 100 * nach3[["Andere Nutzung"]])` in eine andere Nutzung. Die häufigste vollständige Abfolge ist `r names(kombi)[1]` (`r sprintf("%.1f %%", 100 * kombi[[1]] / nrow(komplett))` der abgeschlossenen Phasen).
 
 **Grenzen.**
 
