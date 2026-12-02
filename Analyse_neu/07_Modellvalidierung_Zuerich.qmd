@@ -199,8 +199,8 @@ plot_genauigkeit <- ggplot(
   theme(
     legend.position = "none",
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -295,8 +295,8 @@ plot_genauigkeit_kultur <- ggplot(
   theme(
     legend.position = "none",
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -359,8 +359,8 @@ plot_genauigkeit_wechsel <- ggplot(
   theme(
     legend.position = "none",
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -545,8 +545,8 @@ plot_genauigkeit_gruppen <- genauigkeit_pro_gruppe |>
   theme_minimal() + 
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -626,8 +626,8 @@ plot_kalibrierung <- ggplot(
   theme_minimal() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
