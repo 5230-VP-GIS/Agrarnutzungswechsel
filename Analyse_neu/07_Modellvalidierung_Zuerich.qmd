@@ -157,34 +157,60 @@ genauigkeit_long <- genauigkeit |>
       levels = c("Referenz", "Top1", "Top2", "Top3"),
       labels = c("Referenzmodell", "Top 1", "Top 2", "Top 3")))
 
+modelle <- c("Referenzmodell", "Top 1", "Top 2", "Top 3")
+positionen <- c(1.75, 2.25, 2.75, 3.25)
+
 plot_genauigkeit <- ggplot(
   genauigkeit_long,
-  aes(x = Modell, y = Trefferquote, fill = Modell)) +
-  geom_col(width = 0.65) +
+  aes(
+    x = positionen[match(Modell, modelle)],
+    y = Trefferquote,
+    fill = Modell)) +
+  geom_col(width = 0.2) +
   geom_text(
     aes(label = sprintf("%.1f %%", Trefferquote)),
     vjust = -0.5,
     size = 4) +
   scale_fill_manual(
     values = c(
-      "Referenzmodell" = "grey60",
-      "Top 1" = "#a1d99b",
-      "Top 2" = "#41ab5d",
-      "Top 3" = "#006d2c")) +
+      "Referenzmodell" = "#238b45",
+      "Top 1" = "#238b45",
+      "Top 2" = "#238b45",
+      "Top 3" = "#238b45")) +
   scale_y_continuous(
     limits = c(0, 100),
     breaks = seq(0, 100, 10),
     labels = function(x) paste0(x, " %")) +
+  scale_x_continuous(
+    breaks = positionen,
+    labels = modelle,
+    limits = c(1.15, 3.85),
+    expand = expansion(add = 0)) +
   labs(
-    title = "Modellvalidierung – Kanton Zürich",
-    subtitle = paste("Rückwärtsrekonstruktion der Kulturgruppen für", validierungsjahr),
+    title = "In 90,1 % der Fälle ist die korrekte Kulturgruppe \n unter den drei wahrscheinlichsten Prognosen",
+    subtitle = paste("Modellvalidierung für das Jahr 2021 im Kanton Zürich"),
     x = NULL,
-    y = "Trefferquote") +
+    y = "Trefferquote",
+    caption = paste0(
+      "Datenquelle: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich).\n",
+      "Auswertung und Darstellung: eigene Auswertung."
+    )) +
   theme_minimal() +
   theme(
     legend.position = "none",
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)
+    ),
     panel.grid.major.x = element_blank(),
-    panel.grid.minor = element_blank())
+    panel.grid.minor = element_blank()
+  )
 
 print(plot_genauigkeit)
 ```
@@ -242,31 +268,45 @@ plot_genauigkeit_kultur <- ggplot(
     y = Trefferquote,
     fill = Modell)) +
   geom_col(
-    position = position_dodge(width = 0.8),
+    position = position_dodge(width = 0.8, reverse = TRUE),
     width = 0.7) +
   scale_fill_manual(
     values = c(
       "Top1" = "#a1d99b",
       "Top2" = "#41ab5d",
-      "Top3" = "#006d2c"
-    ),
+      "Top3" = "#006d2c"),
     labels = c("Top 1", "Top 2", "Top 3")) +
   scale_y_continuous(
     limits = c(0, 100),
     breaks = seq(0, 100, 10),
-    labels = function(x) paste0(x, " %")) +
+    labels = function(x) paste0(x, " %"),
+    expand = expansion(mult = c(0, 0.05))) +
   coord_flip() +
   labs(
-    title = "Prognosegenauigkeit nach Kulturgruppe",
-    subtitle = paste("Validierungsjahr", validierungsjahr),
+    title = "Getreide erreicht mit den Top 3 eine Trefferquote von nahezu 100 %",
+    subtitle = paste("Modellvalidierung nach Kulturgruppe im Kanton Zürich,", validierungsjahr),
+    caption = paste0(
+      "Datenquelle: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich).\n",
+      "Eigene Auswertung und Darstellung."),
     x = NULL,
     y = "Trefferquote",
     fill = "Prognose") +
   theme_minimal() +
   theme(
-    panel.grid.major.y = element_blank(),
-    panel.grid.minor = element_blank(),
-    legend.position = "bottom")
+    legend.position = "none",
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)
+    ),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank()
+  )
 
 print(plot_genauigkeit_kultur)
 
@@ -289,11 +329,11 @@ plot_genauigkeit_wechsel <- ggplot(
     y = Trefferquote,
     fill = Nutzungswechsel)) +
   geom_col(
-    position = position_dodge(width = 0.8),
-    width = 0.7) +
+    position = position_dodge(width = 0.5),
+    width = 0.4) +
   geom_text(
     aes(label = sprintf("%.1f %%", Trefferquote)),
-    position = position_dodge(width = 0.8),
+    position = position_dodge(width = 0.52),
     vjust = -0.5,
     size = 3.5) +
   scale_fill_manual(
@@ -305,16 +345,32 @@ plot_genauigkeit_wechsel <- ggplot(
     labels = function(x) paste0(x, " %"),
     expand = expansion(mult = c(0, 0.08))) +
   labs(
-    title = "Prognosegenauigkeit bei Kulturgruppenwechseln",
-    subtitle = paste("Modellvalidierung Zürich", validierungsjahr),
+    title = paste0(
+      "Bei Kulturgruppenwechseln steigt die Trefferquote\n",
+      "von 41,5 % bei Top 1 auf 75,9 % bei Top 3"),
+    subtitle = "Modellvalidierung für 2021 im Kanton Zürich",
     x = NULL,
     y = "Trefferquote",
+    caption = paste0(
+      "Datenquelle: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich).\n",
+      "Eigene Auswertung und Darstellung."),
     fill = NULL) +
   theme_minimal() +
   theme(
+    legend.position = "none",
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)
+    ),
     panel.grid.major.x = element_blank(),
-    panel.grid.minor = element_blank(),
-    legend.position = "bottom")
+    panel.grid.minor = element_blank()
+  )
 
 print(plot_genauigkeit_wechsel)
 ```
@@ -403,10 +459,12 @@ plot_konfusionsmatrix <- konfusionsmatrix_rel |>
     y = "Tatsächliche Kulturgruppe") +
   theme_minimal() +
   theme(
+    plot.title = element_text(size = 16),
+    plot.subtitle = element_text(size = 12),
     panel.grid = element_blank(),
     axis.text.x.top = element_text(
       angle = 90,
-      hjust = 1,
+      hjust = 0,
       vjust = 0.5))
 
 print(plot_konfusionsmatrix)
@@ -455,14 +513,48 @@ genauigkeit_gruppen
 genauigkeit_pro_gruppe
 
 plot_genauigkeit_gruppen <- genauigkeit_pro_gruppe |>
-  pivot_longer(c(Referenz, Top1_Kulturgruppe, Aggregiert), names_to = "Modell", values_to = "Trefferquote") |>
+  pivot_longer(
+    c(Referenz, Top1_Kulturgruppe, Aggregiert),
+    names_to = "Modell",
+    values_to = "Trefferquote"
+  ) |>
+  mutate(Modell = factor(
+    Modell,
+    levels = c("Referenz", "Top1_Kulturgruppe", "Aggregiert")
+  )) |>
   ggplot(aes(Nutzungsgruppe, Trefferquote, fill = Modell)) +
-  geom_col(position = "dodge") +
-  scale_fill_manual(values = c(Referenz = "grey65", Top1_Kulturgruppe = "#74c476", Aggregiert = "#006d2c"),
-                    breaks = c("Referenz", "Top1_Kulturgruppe", "Aggregiert"),
-                    labels = c("Referenzmodell", "Top-1-Kulturgruppe", "Aggregiert")) +
-  labs(title = "Trefferquoten für breite Nutzungsgruppen", x = NULL, y = "Trefferquote [%]") +
-  theme_minimal()
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  scale_fill_manual(
+    values = c(
+      Referenz = "grey65",
+      Top1_Kulturgruppe = "#74c476",
+      Aggregiert = "#006d2c"
+    ),
+    breaks = c("Referenz", "Top1_Kulturgruppe", "Aggregiert"),
+    labels = c("Referenzmodell", "Top-1-Kulturgruppe", "Aggregiert")
+  ) +
+  labs(
+    title = "Die Trefferquote variiert stärker nach Nutzungsgruppe \n als nach Modell",
+    subtitle = "Modellvalidierung für 2021 im Kanton Zürich",
+    caption = paste0(
+      "Datenquelle: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich).\n",
+      "Eigene Auswertung und Darstellung."),
+    x = NULL,
+    y = "Trefferquote [%]"
+  ) +
+  theme_minimal() + 
+  theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)
+    ),
+  )
 
 plot_genauigkeit_gruppen
 ```
@@ -522,12 +614,26 @@ plot_kalibrierung <- ggplot(
     limits = c(0, 100)) +
   coord_equal() +
   labs(
-    title = "Kalibrierung des Markov-Modells",
-    subtitle = paste("Modellvalidierung Zürich", validierungsjahr),
+    title = "Die Modellwahrscheinlichkeiten liegen \n nahe an den beobachteten Trefferquoten",
+    subtitle = "Kalibrierung des Markov-Modells für 2021 im Kanton Zürich",
+    caption = paste0(
+      "Datenquelle: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich).\n",
+      "Eigene Auswertung und Darstellung."
+    ),
     x = "Modellwahrscheinlichkeit [%]",
     y = "Tatsächliche Trefferquote [%]",
     size = "Anzahl Punkte") +
-  theme_minimal()
+  theme_minimal() +
+  theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)))
 
 print(plot_kalibrierung)
 
@@ -616,21 +722,21 @@ dir.create(pfad_visualisierung,recursive = TRUE,showWarnings = FALSE)
 ggsave(
   here::here(pfad_visualisierung, "Prognosegenauigkeit.png"),
   plot = plot_genauigkeit,
-  width = 20, height = 15,
+  width = 12, height = 9,
   units = "cm", dpi = 300, bg = "white")
 
 # Genauigkeit pro Kulturgruppe
 ggsave(
   here::here(pfad_visualisierung, "Genauigkeit_Kulturgruppen.png"),
   plot = plot_genauigkeit_kultur,
-  width = 30, height = 22,
+  width = 20, height = 12,
   units = "cm", dpi = 300, bg = "white")
 
 # Genauigkeit bei Kulturgruppenwechseln
 ggsave(
   here::here(pfad_visualisierung, "Genauigkeit_Kulturgruppenwechsel.png"),
   plot = plot_genauigkeit_wechsel,
-  width = 22, height = 16,
+  width = 18, height = 9,
   units = "cm", dpi = 300, bg = "white")
 
 # Konfusionsmatrix
@@ -644,13 +750,13 @@ ggsave(
 ggsave(
   here::here(pfad_visualisierung, "Genauigkeit_Nutzungsgruppen.png"),
   plot = plot_genauigkeit_gruppen,
-  width = 22, height = 16,
+  width = 14, height = 10,
   units = "cm", dpi = 300, bg = "white")
 
 # Kalibrierungsdiagramm
 ggsave(
   here::here(pfad_visualisierung, "Kalibrierung.png"),
   plot = plot_kalibrierung,
-  width = 20, height = 18,
+  width = 15, height = 13,
   units = "cm", dpi = 300, bg = "white")
 ```

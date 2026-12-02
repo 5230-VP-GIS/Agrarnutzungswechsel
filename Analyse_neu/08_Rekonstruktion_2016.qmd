@@ -175,28 +175,48 @@ Die Balken zeigen die Anzahl Arealstatistik-Punkte je Gruppe.
 ```{r}
 plot_kulturgruppen_2016 <- haeufigkeit_2016 |>
   filter(!is.na(Prognose_Kulturgruppe_1)) |>
+  mutate(anteil = 100 * n / sum(n)) |>
   ggplot(aes(
     x = reorder(Prognose_Kulturgruppe_1, n),
-    y = n)) +
-  geom_col(
-    fill = "#238b45",
-    width = 0.7) +
+    y = n
+  )) +
+  geom_col(fill = "#238b45", width = 0.7) +
   geom_text(
-    aes(label = n),
+    aes(label = sprintf(
+      "%s (%.1f %%)",
+      format(n, big.mark = "'", trim = TRUE),
+      anteil
+    )),
     hjust = -0.2,
-    size = 3) +
-  scale_y_continuous(
-    expand = expansion(mult = c(0, 0.15))) +
+    size = 3
+  ) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.28))) +
   coord_flip() +
   labs(
-    title = "Rekonstruierte Kulturgruppen 2016",
-    subtitle = "Top-1-Prognosen je Kulturgruppe",
+    title = paste0(
+      "Rund die Hälfte der rekonstruierten Punkte\n",
+      "entfällt auf Dauergrünland"),
+    subtitle = "Top-1-Prognosen für die Arealstatistik-Punkte im Kanton Zürich, 2016",
+    caption = paste0(
+      "Datenquellen: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich),\n",
+      "Arealstatistik (BFS). Eigene Rekonstruktion und Darstellung."),
     x = NULL,
-    y = "Anzahl AS-Punkte") +
+    y = "Anzahl AS-Punkte"
+  ) +
   theme_minimal() +
   theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)),
     panel.grid.major.y = element_blank(),
-    panel.grid.minor = element_blank())
+    panel.grid.minor = element_blank()
+  )
 
 print(plot_kulturgruppen_2016)
 
@@ -266,25 +286,41 @@ plot_wahrscheinlichkeit_2016 <- ggplot(
     size = 3) +
   scale_fill_manual(
     values = c(
-      "0–10%"   = "#d9f0d3",
-      "10.1–20%"  = "#bde5b8",
-      "20.1–30%"  = "#a1d99b",
-      "30.1–40%"  = "#74c476",
-      "40.1–50%"  = "#41ab5d",
+      "0–10%"   = "#238b45",
+      "10.1–20%"  = "#238b45",
+      "20.1–30%"  = "#238b45",
+      "30.1–40%"  = "#238b45",
+      "40.1–50%"  = "#238b45",
       "50.1–60%"  = "#238b45",
-      "60.1–70%"  = "#006d2c",
-      "70.1–80%"  = "#005a24",
-      "80.1–90%"  = "#00441b",
-      "90.1–100%" = "#002d13")) +
+      "60.1–70%"  = "#238b45",
+      "70.1–80%"  = "#238b45",
+      "80.1–90%"  = "#238b45",
+      "90.1–100%" = "#238b45")) +
   scale_y_continuous(
     expand = expansion(mult = c(0, 0.1))) +
   labs(
-    title = "Prognosewahrscheinlichkeiten der Rekonstruktion 2016",
-    subtitle = "Wahrscheinlichkeit der Top-1-Kulturgruppenprognose",
+    title = paste0(
+      "Bei 53 % der Punkte liegt die\n",
+      "Top-1-Wahrscheinlichkeit über 90 %"),
+    subtitle = paste0(
+      "Modellwahrscheinlichkeit der jeweils wahrscheinlichsten Kulturgruppe\n",
+      "bei der Rekonstruktion 2016 im Kanton Zürich"),
+    caption = paste0(
+      "Datenquellen: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich),\n",
+      "Arealstatistik (BFS). Eigene Rekonstruktion und Darstellung."),
     x = "Modellwahrscheinlichkeit",
     y = "Anzahl AS-Punkte") +
   theme_minimal() +
   theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)),
     legend.position = "none",
     panel.grid.major.x = element_blank(),
     panel.grid.minor = element_blank(),
@@ -300,8 +336,9 @@ print(plot_wahrscheinlichkeit_2016)
 Die Kulturgruppenkarte zeigt die Top-1-Prognose. Die Karte der breiten Nutzungsgruppen zeigt das Ergebnis nach Aggregation der Modellwahrscheinlichkeiten.
 
 ```{r}
-#| fig-width: 10
+#| fig-width: 7
 #| fig-height: 8
+
 kanton <- st_read(
   pfad_grenzen,
   query = "SELECT * FROM tlm_kantonsgebiet WHERE kantonsnummer = 1",
@@ -330,23 +367,95 @@ farben_kulturgruppen <- c(
   farben_kulturgruppen, stats::setNames(grDevices::hcl.colors(length(fehlende_farben), "Dark 3"), fehlende_farben)
 )
 
-karte_gruppen <- function(spalte, farben, titel, legende) {
+pt <- 1 / .pt
+schrift <- 9 * pt
+
+massstab_nordpfeil <- function(x, y, laenge, mitte = TRUE) {
+  x <- unname(x); y <- unname(y)
+  m <- laenge * 1000
+  balken <- data.frame(xmin = x + c(0, m), xmax = x + c(m, 2 * m),
+                       ymin = y, ymax = y + m / 8)
+  pfeil  <- data.frame(px = x + 2.6 * m + c(-m / 6, 0, m / 6, 0),
+                       py = y + c(0, m / 7, 0, m * 0.65))
+  list(
+    geom_rect(data = balken, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+              fill = c("grey20", "white"), color = "grey20", linewidth = 0.3, inherit.aes = FALSE),
+    annotate("text", x = x + c(0, m, 2 * m), y = y - m / 6, vjust = 1, size = 8 * pt,
+             label = c("0", if_else(mitte, as.character(laenge), ""), paste(2 * laenge, "km")), color = "grey20"),
+    geom_polygon(data = pfeil, aes(x = px, y = py), fill = "grey20", inherit.aes = FALSE),
+    annotate("text", x = x + 2.6 * m, y = y + m * 0.75, vjust = 0, label = "N",
+             size = schrift, fontface = "bold", color = "grey20")
+  )
+}
+
+lv95 <- sf::st_crs(2056)
+grenzen <- sf::st_bbox(sf::st_transform(kanton, lv95))
+
+orientierung <- massstab_nordpfeil(
+  x = grenzen[["xmax"]] - 8500,
+  y = grenzen[["ymin"]] - 1800,
+  laenge = 2.5,
+  mitte = FALSE
+)
+
+karte_gruppen <- function(spalte, farben, titel, subtitle, legende) {
   ggplot() +
     geom_sf(data = kanton, fill = "#f5f5f5", colour = NA) +
     geom_sf(data = gemeinden, fill = NA, colour = "grey75", linewidth = 0.2) +
-    geom_sf(data = rekonstruktion_2016, aes(colour = .data[[spalte]]), size = 0.6) +
+    geom_sf(
+      data = rekonstruktion_2016,
+      aes(colour = .data[[spalte]]),
+      size = 0.6
+    ) +
     geom_sf(data = kanton, fill = NA, colour = "grey30", linewidth = 0.5) +
-    scale_colour_manual(values = farben, name = legende, na.value = "grey60",
-                        labels = function(x) ifelse(is.na(x), "Keine Prognose", x)) +
-    labs(title = titel, subtitle = "Kanton Zürich", caption = "Nutzungsflächen 2017–2025, swissBOUNDARIES3D") +
-    theme_void()
+    scale_colour_manual(
+      values = farben,
+      name = legende,
+      na.value = "grey60",
+      labels = function(x) ifelse(is.na(x), "Keine Prognose", x)
+    ) +
+    guides(
+      colour = guide_legend(override.aes = list(size = 3))
+    ) +
+    coord_sf(crs = lv95, default_crs = lv95) +
+    orientierung +
+    labs(
+      title = titel,
+      subtitle = subtitle,
+      caption = paste0(
+        "Datenquellen: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich), Arealstatistik (BFS),\n",
+        "Kantons- und Gemeindegrenzen (swisstopo, swissBOUNDARIES3D). ",
+        "Rekonstruktion und Darstellung: eigene Auswertung."
+      )
+    ) +
+    theme_void() +
+    theme(
+      plot.title.position = "plot",
+      plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+      plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+      plot.caption.position = "plot",
+      plot.caption = element_text(
+        size = 8,
+        colour = "grey55",
+        hjust = 0.5,
+        margin = margin(t = 8)),
+      )
 }
 
 plot_karte_kulturgruppen <- karte_gruppen(
-  "Prognose_Kulturgruppe_1", farben_kulturgruppen, "Rekonstruierte Kulturgruppen 2016", "Kulturgruppe"
+  "Prognose_Kulturgruppe_1",
+  farben_kulturgruppen,
+  "Im Süden und Südosten überwiegen Prognosen für Dauergrünland",
+  "Rekonstruktion 2016 im Kanton Zürich - \n wahrscheinlichste Kulturgruppe je Arealstatistikpunkt",
+  "Kulturgruppe"
 )
+
 plot_karte_gruppen <- karte_gruppen(
-  "Prognose_Gruppe_2016", farben_gruppen, "Rekonstruierte breite Nutzungsgruppen 2016", "Nutzungsgruppe"
+  "Prognose_Gruppe_2016",
+  farben_gruppen,
+  "Rekonstruierte breite Nutzungsgruppen 2016",
+  "Rekonstruktion 2016 im Kanton Zürich - \n wahrscheinlichste Kulturgruppe je Arealstatistikpunkt",
+  "Nutzungsgruppe"
 )
 
 plot_karte_kulturgruppen
@@ -358,62 +467,102 @@ plot_karte_gruppen
 Je höher die normalisierte Entropie, desto breiter ist die Wahrscheinlichkeit auf mögliche Kulturgruppen verteilt.
 
 ```{r}
+#| fig-width: 7
+#| fig-height: 8
+
+pt <- 1 / .pt
+schrift <- 9 * pt
+
+massstab_nordpfeil <- function(x, y, laenge, mitte = TRUE) {
+  x <- unname(x); y <- unname(y)
+  m <- laenge * 1000
+  balken <- data.frame(xmin = x + c(0, m), xmax = x + c(m, 2 * m),
+                       ymin = y, ymax = y + m / 8)
+  pfeil  <- data.frame(px = x + 2.6 * m + c(-m / 6, 0, m / 6, 0),
+                       py = y + c(0, m / 7, 0, m * 0.65))
+  list(
+    geom_rect(data = balken, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+              fill = c("grey20", "white"), color = "grey20", linewidth = 0.3, inherit.aes = FALSE),
+    annotate("text", x = x + c(0, m, 2 * m), y = y - m / 6, vjust = 1, size = 8 * pt,
+             label = c("0", if_else(mitte, as.character(laenge), ""), paste(2 * laenge, "km")), color = "grey20"),
+    geom_polygon(data = pfeil, aes(x = px, y = py), fill = "grey20", inherit.aes = FALSE),
+    annotate("text", x = x + 2.6 * m, y = y + m * 0.75, vjust = 0, label = "N",
+             size = schrift, fontface = "bold", color = "grey20")
+  )
+}
+
+lv95 <- sf::st_crs(2056)
+grenzen <- sf::st_bbox(sf::st_transform(kanton, lv95))
+
+orientierung <- massstab_nordpfeil(
+  x = grenzen[["xmax"]] - 8500,
+  y = grenzen[["ymin"]] - 1800,
+  laenge = 2.5,
+  mitte = FALSE
+)
+
 rekonstruktion_2016 <- rekonstruktion_2016 |>
   mutate(
     Entropie_Klasse = cut(
       Entropie,
       breaks = seq(0, 1, 0.2),
       include.lowest = TRUE,
-      labels = c(
-        "0.0–0.2",
-        "0.2–0.4",
-        "0.4–0.6",
-        "0.6–0.8",
-        "0.8–1.0")))
+      labels = c("0.0–0.2", "0.2–0.4", "0.4–0.6", "0.6–0.8", "0.8–1.0")
+    )
+  )
 
 # Anzahl Punkte pro Entropieklasse
 table(rekonstruktion_2016$Entropie_Klasse)
 
 # Karte der Prognoseunsicherheit
 plot_karte_entropie <- ggplot() +
-  geom_sf(
-    data = kanton,
-    fill = "#f5f5f5",
-    color = NA) +
-  geom_sf(
-    data = gemeinden,
-    fill = NA,
-    color = "grey75",
-    linewidth = 0.2) +
+  geom_sf(data = kanton, fill = "#f5f5f5", colour = NA) +
+  geom_sf(data = gemeinden, fill = NA, colour = "grey75", linewidth = 0.2) +
   geom_sf(
     data = rekonstruktion_2016,
-    aes(color = Entropie_Klasse),
+    aes(colour = Entropie_Klasse),
     size = 0.6,
-    show.legend = TRUE) +
-  geom_sf(
-    data = kanton,
-    fill = NA,
-    color = "grey30",
-    linewidth = 0.5) +
-  scale_color_manual(
+    show.legend = TRUE
+  ) +
+  geom_sf(data = kanton, fill = NA, colour = "grey30", linewidth = 0.5) +
+  scale_colour_manual(
     values = c(
       "0.0–0.2" = "#ffffb2",
       "0.2–0.4" = "#fecc5c",
       "0.4–0.6" = "#fd8d3c",
       "0.6–0.8" = "#f03b20",
-      "0.8–1.0" = "#bd0026"),
+      "0.8–1.0" = "#bd0026"
+    ),
     drop = FALSE,
     na.value = "grey60",
-    name = "Normalisierte\nEntropie") +
+    name = "Normalisierte\nEntropie"
+  ) +
+  guides(
+    colour = guide_legend(override.aes = list(size = 3))
+  ) +
+  coord_sf(crs = lv95, default_crs = lv95) +
+  orientierung +
   labs(
-    title = "Unsicherheit der Rekonstruktion 2016",
-    subtitle = "Normalisierte Entropie der Kulturgruppenprognose",
-    caption = "Datengrundlage: Kulturflächen 2017–2025, swissBOUNDARIES3D") +
+    title = "Im Süden und Südosten ist die Prognoseunsicherheit häufig gering",
+    subtitle = "Rekonstruktion 2016 im Kanton Zürich – \n normalisierte Entropie der Kulturgruppenprognosen je Arealstatistikpunkt",
+    caption = paste0(
+      "Datenquellen: Landwirtschaftliche Nutzungsflächen 2017–2025 (Kanton Zürich), Arealstatistik (BFS),\n",
+      "Kantons- und Gemeindegrenzen (swisstopo, swissBOUNDARIES3D). ",
+      "Rekonstruktion und Darstellung: eigene Auswertung."
+    )
+  ) +
   theme_void() +
   theme(
-    legend.position = "right",
-    plot.title = element_text(size = 14),
-    plot.subtitle = element_text(size = 11))
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)),
+    )
 
 print(plot_karte_entropie)
 ```
@@ -479,7 +628,7 @@ dir.create(pfad_visualisierung, recursive = TRUE, showWarnings = FALSE)
 ggsave(
   here::here(pfad_visualisierung, "Kulturgruppen_2016.png"),
   plot = plot_kulturgruppen_2016,
-  width = 25, height = 18,
+  width = 16, height = 9,
   units = "cm", dpi = 300, bg = "white")
 
 # Häufigkeit der Nutzungsgruppen
@@ -493,21 +642,28 @@ ggsave(
 ggsave(
   here::here(pfad_visualisierung, "Prognosewahrscheinlichkeiten.png"),
   plot = plot_wahrscheinlichkeit_2016,
-  width = 25, height = 15,
+  width = 16, height = 11,
+  units = "cm", dpi = 300, bg = "white")
+
+# Karte der Kulturgruppen
+ggsave(
+  here::here(pfad_visualisierung, "Karte_Kulturgruppen_2016.png"), 
+  plot_karte_kulturgruppen,
+  width = 17, height = 20, 
   units = "cm", dpi = 300, bg = "white")
 
 # Karte der Nutzungsgruppen
 ggsave(
   here::here(pfad_visualisierung, "Karte_Nutzungsgruppen_2016.png"),
   plot = plot_karte_gruppen,
-  width = 25, height = 22,
+  width = 17, height = 20,
   units = "cm", dpi = 300, bg = "white")
 
 # Karte der Prognoseunsicherheit
 ggsave(
   here::here(pfad_visualisierung, "Karte_Entropie_2016.png"),
   plot = plot_karte_entropie,
-  width = 25, height = 22,
+  width = 17, height = 20,
   units = "cm", dpi = 300, bg = "white")
 
 # Gespeichertes GeoPackage erneut einlesen
@@ -523,6 +679,5 @@ stopifnot(!anyDuplicated(kontrolle$RELI))
 
 cat("Rekonstruktion 2016 erfolgreich gespeichert.")
 
-ggsave(here::here(pfad_visualisierung, "Karte_Kulturgruppen_2016.png"), plot_karte_kulturgruppen,
-       width = 25, height = 22, units = "cm", dpi = 300, bg = "white")
+
 ```
