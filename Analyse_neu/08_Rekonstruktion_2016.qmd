@@ -206,8 +206,8 @@ plot_kulturgruppen_2016 <- haeufigkeit_2016 |>
   theme_minimal() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -313,8 +313,8 @@ plot_wahrscheinlichkeit_2016 <- ggplot(
   theme_minimal() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -431,8 +431,8 @@ karte_gruppen <- function(spalte, farben, titel, subtitle, legende) {
     theme_void() +
     theme(
       plot.title.position = "plot",
-      plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-      plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+      plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+      plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
       plot.caption.position = "plot",
       plot.caption = element_text(
         size = 8,
@@ -554,8 +554,8 @@ plot_karte_entropie <- ggplot() +
   theme_void() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,

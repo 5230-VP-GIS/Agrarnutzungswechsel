@@ -465,8 +465,8 @@ plot_abweichungen_klassen <- ggplot(
   theme_minimal() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -603,10 +603,10 @@ vergleich_wahrscheinlichkeit <- vergleich_2016 |>
         "30.1–40%", "40.1–50%", "50.1–60%",
         "60.1–70%", "70.1–80%", "80.1–90%",
         "90.1–100%"))) |>
-  group_by(Wahrscheinlichkeitsklasse) |>
+  group_by(Wahrscheinlichkeitsklasse, .drop = FALSE) |>
   summarise(
     Anzahl = n(),
-    Uebereinstimmend = sum(Uebereinstimmung),
+    Uebereinstimmung_Prozent = if (n() == 0L) NA_real_ else mean(Uebereinstimmung) * 100,
     Abweichend = sum(!Uebereinstimmung),
     Uebereinstimmung_Prozent =
       mean(Uebereinstimmung) * 100,
@@ -627,18 +627,22 @@ plot_vergleich_wahrscheinlichkeit <- ggplot(
     width = 0.3) +
   geom_text(
     aes(
-      label = paste0(
-        sprintf("%.1f %%", Uebereinstimmung_Prozent),
-        "\n(n = ", Anzahl, ")")),
+      y = ifelse(Anzahl == 0L, 0, Uebereinstimmung_Prozent),
+      label = ifelse(
+        Anzahl == 0L,
+        "n = 0",
+        sprintf("%.1f %%\n(n = %d)", Uebereinstimmung_Prozent, Anzahl)
+      )
+    ),
     vjust = -0.4,
-    size = 3) +
+    size = 3
+  ) +
   scale_y_continuous(
     limits = c(0, 115),
     breaks = seq(0, 100, 20)) +
   labs(
     title = paste0(
-      "Hohe AS17-Übereinstimmung auch bei\n",
-      "tiefer Top-1-Wahrscheinlichkeit"),
+      "Hohe AS17-Übereinstimmung auch bei tiefer Top-1-Wahrscheinlichkeit"),
     subtitle = "Vergleich der Rekonstruktion 2016 mit der Arealstatistik im Kanton Zürich",
     caption = paste0(
       "Datenquellen: BLW-Kulturflächen im Kanton Zürich, Arealstatistik (BFS).\n",
@@ -648,8 +652,8 @@ plot_vergleich_wahrscheinlichkeit <- ggplot(
   theme_minimal() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -681,10 +685,10 @@ vergleich_entropie <- vergleich_2016 |>
         "0.4–0.6",
         "0.6–0.8",
         "0.8–1.0"))) |>
-  group_by(Entropieklasse) |>
+  group_by(Entropieklasse, .drop = FALSE) |>
   summarise(
     Anzahl = n(),
-    Uebereinstimmend = sum(Uebereinstimmung),
+    Uebereinstimmung_Prozent = if (n() == 0L) NA_real_ else mean(Uebereinstimmung) * 100,
     Abweichend = sum(!Uebereinstimmung),
     Uebereinstimmung_Prozent =
       mean(Uebereinstimmung) * 100,
@@ -695,11 +699,11 @@ print(vergleich_entropie)
 
 # Diagramm der Übereinstimmung nach Entropie
 farben_entropie <- c(
-  "0.0–0.2" = "#ffffb2",
-  "0.2–0.4" = "#fecc5c",
+  "0.0–0.2" = "#fd8d3c",
+  "0.2–0.4" = "#fd8d3c",
   "0.4–0.6" = "#fd8d3c",
-  "0.6–0.8" = "#f03b20",
-  "0.8–1.0" = "#bd0026")
+  "0.6–0.8" = "#fd8d3c",
+  "0.8–1.0" = "#fd8d3c")
 
 plot_vergleich_entropie <- ggplot(
   vergleich_entropie,
@@ -710,11 +714,16 @@ plot_vergleich_entropie <- ggplot(
   geom_col(width = 0.3) +
   geom_text(
     aes(
-      label = paste0(
-        sprintf("%.1f %%", Uebereinstimmung_Prozent),
-        "\n(n = ", Anzahl, ")")),
+      y = ifelse(Anzahl == 0L, 0, Uebereinstimmung_Prozent),
+      label = ifelse(
+        Anzahl == 0L,
+        "n = 0",
+        sprintf("%.1f %%\n(n = %d)", Uebereinstimmung_Prozent, Anzahl)
+      )
+    ),
     vjust = -0.4,
-    size = 3) +
+    size = 3
+  ) +
   scale_fill_manual(
     values = farben_entropie,
     drop = FALSE) +
@@ -723,8 +732,7 @@ plot_vergleich_entropie <- ggplot(
     breaks = seq(0, 100, 20)) +
   labs(
     title = paste0(
-      "Hohe AS17-Übereinstimmung auch\n",
-      "bei höherer Entropie"
+      "Hohe AS17-Übereinstimmung auch bei höherer Entropie"
     ),
     subtitle = "Vergleich der Rekonstruktion 2016 mit der Arealstatistik im Kanton Zürich",
     caption = paste0(
@@ -736,8 +744,8 @@ plot_vergleich_entropie <- ggplot(
   theme_minimal() +
   theme(
     plot.title.position = "plot",
-    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
-    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.title = element_text(size = 12, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, colour = "grey55"),
     plot.caption.position = "plot",
     plot.caption = element_text(
       size = 8,
@@ -933,14 +941,14 @@ ggsave(
 ggsave(
   here::here(pfad_visualisierung, "Uebereinstimmung_Wahrscheinlichkeit.png"),
   plot = plot_vergleich_wahrscheinlichkeit,
-  width = 14, height = 13,
+  width = 15, height = 12,
   units = "cm", dpi = 300, bg = "white")
 
 # AS-Übereinstimmung nach Entropie
 ggsave(
   here::here(pfad_visualisierung, "Uebereinstimmung_Entropie.png"),
   plot = plot_vergleich_entropie,
-  width = 14, height = 13,
+  width = 15, height = 12,
   units = "cm", dpi = 300, bg = "white")
 
 # Karten speichern
