@@ -38,6 +38,7 @@ Alle Daten liegen in LV95 (EPSG:2056). Mit planaren Koordinaten wird keine sphä
 
 ```{r}
 library(sf)
+library(ggplot2)
 
 sf_use_s2(FALSE) # Koordinaten in LV95, planare Geometrie
 ```
@@ -71,6 +72,78 @@ layer_areal_nutzung <- "arealstatistik_nutzungsflaechen"
 pfad_grenzen      <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
 kantone_zh        <- c("Zürich" = 1)
 kantone_nws       <- c("Basel-Landschaft" = 13, "Basel-Stadt" = 12, "Solothurn" = 11)
+```
+
+### Perimeter
+
+Untersucht werden zwei Gebiete: der Kanton Zürich und die Nordwestschweiz (NWS) mit Basel-Landschaft, Basel-Stadt und Solothurn. Für die Nutzungsflächen der NWS werden zusätzlich die Daten der Nachbarkantone Aargau, Bern, Jura und Luzern geladen, damit auch Flächen von Betrieben aus diesen Kantonen erfasst sind (siehe Schritt 2.4). Ausgewertet werden aber nur Flächen und Punkte innerhalb von BL/BS/SO.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6.3
+kt <- st_zm(st_read(pfad_grenzen, layer = "tlm_kantonsgebiet", quiet = TRUE))
+kantone <- st_geometry(kt)
+kantonsnummer <- kt$kantonsnummer
+
+# Untersuchungsgebiete: Zürich und NWS (BL, BS, SO zu einer Fläche vereinigt)
+gebiete <- st_sf(
+  gebiet = c("Zürich", "NWS"),
+  geometry = c(
+    st_union(kantone[kantonsnummer %in% kantone_zh]),
+    st_union(kantone[kantonsnummer %in% kantone_nws])
+  )
+)
+beschriftung <- st_point_on_surface(gebiete)
+
+# Massstab 50 km (zwei Segmente à 25 km) unten rechts, Koordinaten in LV95 (Meter)
+bb <- st_bbox(kantone)
+m_x <- bb[["xmax"]] - 125000
+m_y <- bb[["ymin"]] + 8000
+massstab <- data.frame(
+  xmin = m_x + c(0, 25000), xmax = m_x + c(25000, 50000),
+  ymin = m_y, ymax = m_y + 3000, farbe = c("grey20", "white")
+)
+# Nordpfeil rechts vom Massstab: Spitze, linke Ecke, Kerbe, rechte Ecke
+n_x <- m_x + 85000
+nordpfeil <- data.frame(
+  x = n_x + c(0, -4000, 0, 4000),
+  y = m_y + c(22000, -4000, 2000, -4000)
+)
+
+ggplot() +
+  geom_sf(data = kantone, fill = "grey90", colour = "white", linewidth = 0.3) +
+  geom_sf(data = gebiete, fill = "#2fa197", colour = "white", linewidth = 0.3) +
+  geom_sf_label(
+    data = beschriftung, aes(label = gebiet), size = 4.2, fontface = "bold",
+    fill = alpha("white", 0.8), border.colour = NA, colour = "grey10"
+  ) +
+  # Massstab
+  geom_rect(
+    data = massstab, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = I(farbe)),
+    colour = "grey20", linewidth = 0.4
+  ) +
+  annotate("text", x = m_x + c(0, 50000), y = m_y - 4000, label = c("0", "50 km"),
+           vjust = 1, size = 4.5, colour = "grey15") +
+  # Nordpfeil
+  geom_polygon(data = nordpfeil, aes(x, y), fill = "grey20") +
+  annotate("text", x = n_x, y = m_y + 25000, label = "N", vjust = 0,
+           size = 6, fontface = "bold", colour = "grey15") +
+  coord_sf(datum = NA, clip = "off") +
+  labs(
+    title = "Zwei Gebiete bilden den Untersuchungsperimeter",
+    subtitle = "Kanton Zürich und Nordwestschweiz (Basel-Landschaft, Basel-Stadt, Solothurn)",
+    caption = "Daten: swissBOUNDARIES3D (© swisstopo)",
+    x = NULL, y = NULL
+  ) +
+  theme_void(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 18, hjust = 0.5),
+    plot.subtitle = element_text(colour = "grey35", size = 13, hjust = 0.5,
+                                 margin = margin(t = 4, b = 12)),
+    plot.caption = element_text(colour = "grey35", size = 11, hjust = 0.5,
+                                margin = margin(t = 12)),
+    plot.margin = margin(12, 12, 12, 12)
+  )
 ```
 
 ------------------------------------------------------------------------
@@ -407,7 +480,6 @@ Die Zürcher Zeitreihe wurde nicht in allen Gemeinden gleichzeitig eingeführt. 
 ```{r}
 # Berechnung (dauert einige Minuten). Die Grafik folgt in der nächsten Zelle, damit sie
 # ohne erneute Berechnung angepasst werden kann.
-library(ggplot2)
 
 gemeinden <- st_zm(st_read(
   pfad_grenzen,
