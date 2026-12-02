@@ -450,13 +450,29 @@ plot_abweichungen_klassen <- ggplot(
       "2016 – Rekonstruktion" = "#238b45",
       "2017 – BLW" = "#a1d99b")) +
   labs(
-    title = "Abweichungen nach AS17-Klasse",
-    subtitle = "Absolute Anzahl nicht übereinstimmender AS-Punkte",
+    title = paste0(
+      "Die meisten Abweichungen sind in der Klasse\n",
+      "Naturwiesen und Heimweiden"),
+    subtitle = paste0(
+      "Anzahl abweichender Punkte nach zugeordneter AS17-Klasse\n",
+      "Rekonstruktion 2016 und BLW-Kulturflächen 2017 im Vergleich mit der Arealstatistik"),
+    caption = paste0(
+      "Datenquellen: BLW-Kulturflächen im Kanton Zürich, Arealstatistik (BFS).\n",
+      "Eigene Auswertung und Darstellung."),
     x = "AS17-Klasse der BLW-Daten bzw. Rekonstruktion",
     y = "Anzahl abweichender Punkte",
     fill = "Vergleich") +
   theme_minimal() +
   theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)),
     panel.grid.major.y = element_blank(),
     panel.grid.minor = element_blank(),
     legend.position = "bottom")
@@ -608,7 +624,7 @@ plot_vergleich_wahrscheinlichkeit <- ggplot(
     y = Uebereinstimmung_Prozent)) +
   geom_col(
     fill = "#238b45",
-    width = 0.7) +
+    width = 0.3) +
   geom_text(
     aes(
       label = paste0(
@@ -620,12 +636,26 @@ plot_vergleich_wahrscheinlichkeit <- ggplot(
     limits = c(0, 115),
     breaks = seq(0, 100, 20)) +
   labs(
-    title = "AS-Übereinstimmung nach Prognosewahrscheinlichkeit",
-    subtitle = "Rekonstruktion 2016 – Kanton Zürich",
+    title = paste0(
+      "Hohe AS17-Übereinstimmung auch bei\n",
+      "tiefer Top-1-Wahrscheinlichkeit"),
+    subtitle = "Vergleich der Rekonstruktion 2016 mit der Arealstatistik im Kanton Zürich",
+    caption = paste0(
+      "Datenquellen: BLW-Kulturflächen im Kanton Zürich, Arealstatistik (BFS).\n",
+      "Eigene Rekonstruktion, Auswertung und Darstellung."),
     x = "Top-1-Modellwahrscheinlichkeit",
     y = "Übereinstimmung mit der Arealstatistik [%]") +
   theme_minimal() +
   theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)),
     panel.grid.major.x = element_blank(),
     panel.grid.minor = element_blank(),
     axis.text.x = element_text(
@@ -677,7 +707,7 @@ plot_vergleich_entropie <- ggplot(
     x = Entropieklasse,
     y = Uebereinstimmung_Prozent,
     fill = Entropieklasse)) +
-  geom_col(width = 0.7) +
+  geom_col(width = 0.3) +
   geom_text(
     aes(
       label = paste0(
@@ -692,12 +722,28 @@ plot_vergleich_entropie <- ggplot(
     limits = c(0, 115),
     breaks = seq(0, 100, 20)) +
   labs(
-    title = "AS-Übereinstimmung nach Prognoseunsicherheit",
-    subtitle = "Rekonstruktion 2016 – Kanton Zürich",
+    title = paste0(
+      "Hohe AS17-Übereinstimmung auch\n",
+      "bei höherer Entropie"
+    ),
+    subtitle = "Vergleich der Rekonstruktion 2016 mit der Arealstatistik im Kanton Zürich",
+    caption = paste0(
+      "Datenquellen: BLW-Kulturflächen im Kanton Zürich, Arealstatistik (BFS).\n",
+      "Eigene Rekonstruktion, Auswertung und Darstellung."
+    ),
     x = "Normalisierte Entropie",
     y = "Übereinstimmung mit der Arealstatistik [%]") +
   theme_minimal() +
   theme(
+    plot.title.position = "plot",
+    plot.title = element_text(size = 14, hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, colour = "grey55"),
+    plot.caption.position = "plot",
+    plot.caption = element_text(
+      size = 8,
+      colour = "grey55",
+      hjust = 0.5,
+      margin = margin(t = 8)),
     legend.position = "none",
     panel.grid.major.x = element_blank(),
     panel.grid.minor = element_blank())
@@ -880,21 +926,21 @@ ggsave(
 ggsave(
   here::here(pfad_visualisierung, "Abweichungen_Klassen.png"),
   plot = plot_abweichungen_klassen,
-  width = 25, height = 18,
+  width = 18, height = 15,
   units = "cm", dpi = 300, bg = "white")
 
 # AS-Übereinstimmung nach Top-1-Wahrscheinlichkeit
 ggsave(
   here::here(pfad_visualisierung, "Uebereinstimmung_Wahrscheinlichkeit.png"),
   plot = plot_vergleich_wahrscheinlichkeit,
-  width = 24, height = 17,
+  width = 14, height = 13,
   units = "cm", dpi = 300, bg = "white")
 
 # AS-Übereinstimmung nach Entropie
 ggsave(
   here::here(pfad_visualisierung, "Uebereinstimmung_Entropie.png"),
   plot = plot_vergleich_entropie,
-  width = 22, height = 16,
+  width = 14, height = 13,
   units = "cm", dpi = 300, bg = "white")
 
 # Karten speichern
