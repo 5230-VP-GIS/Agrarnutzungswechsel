@@ -266,8 +266,9 @@ FF = Fruchtfolgefläche, DG = Dauergrünland
 
 1.  **Kunstwiesenphasen (Abschnitt 8.1):** Alle Kunstwiesenphasen werden aus den Zeitreihen herausgelesen.
 2.  **Dauer (Abschnitt 8.2):** Wie lange eine Kunstwiese besteht, schätzt die Kaplan-Meier-Methode. Sie berücksichtigt, dass viele Phasen 2025 noch nicht beendet sind.
-3.  **Davor und danach (Abschnitt 8.3):** Welche Kulturen stehen vor und nach der Kunstwiese?
-4.  **Antwort (Kapitel 9):** Zusammenfassung als Antwort auf FF-AG-1b.
+3.  **Lücke bis zur nächsten Kunstwiese (Abschnitt 8.3):** Nach wie vielen Jahren kehrt die Kunstwiese in der Fruchtfolge zurück?
+4.  **Davor und danach (Abschnitt 8.4):** Welche Kulturen stehen vor und nach der Kunstwiese?
+5.  **Antwort (Kapitel 9):** Zusammenfassung als Antwort auf FF-AG-1b.
 
 ------------------------------------------------------------------------
 
@@ -1281,7 +1282,157 @@ table(`Dauer (mindestens)` = phasen$dauer[!phasen$beginn_bekannt],
       `Ende beobachtet` = phasen$ende_beobachtet[!phasen$beginn_bekannt])
 ```
 
-### 8.3 Was steht vor der Kunstwiese, was folgt danach?
+### 8.3 Wie lange dauert es bis zur nächsten Kunstwiese?
+
+Die **Lücke** ist die Zeit zwischen dem Ende einer Kunstwiesenphase und dem Beginn der nächsten Kunstwiese auf derselben Fläche. Sie zählt die Jahre ohne Kunstwiese.
+
+- **Ausgangspunkt:** Kunstwiesenphasen mit beobachtetem Ende, auf die eine **Ackerkultur** folgt (auch mit unbekanntem Beginn). Die Lücke beginnt im Jahr nach der Kunstwiese. Übergänge zu Dauergrünland oder anderer Nutzung sind nicht Teil der Fruchtfolge und fehlen hier.
+- **Ereignis:** Im Folgejahr wird wieder Kunstwiese beobachtet.
+- **Rechts zensiert:** Bis 2025 oder bis zu einem fehlenden Jahr folgt keine Kunstwiese. Die Lücke dauert mindestens so lange.
+- **Fruchtfolgetyp:** Typ des Punktes aus Kapitel 5. Punkte ausserhalb der Auswahl (Kapitel 3) haben keinen Typ.
+
+Die **Kaplan-Meier-Schätzung** gibt den Anteil der Flächen, die nach *t* Jahren ohne Kunstwiese wieder eine Kunstwiese tragen (1 − Überlebenskurve).
+
+Die Grafik zeigt nur **T3 (Langjährige Kunstwiese)** und **T4 (Futterbau-Fruchtfolge)**, die beiden Typen, in denen die Kunstwiese fester Teil der Fruchtfolge ist. Auf sie entfallen rund drei Viertel der Phasen und über 90 % der Fälle, in denen die Kunstwiese zurückkehrt. Die übrigen Typen stehen in der Tabelle darunter. T5–T8 haben per Definition weniger als 25 % Kunstwiese und damit kaum Platz für eine zweite Phase; dass die Kunstwiese dort selten zurückkehrt, ist deshalb vorgegeben. Ebenso hat T3 (≥ 60 % Kunstwiese) per Definition nur kurze Unterbrüche.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 6
+zeile_phase <- match(phasen$RELI, attribute$RELI)
+
+luecken <- do.call(rbind, lapply(which(phasen$nachher %in% stufen_ff), function(k) {
+  x <- zustand[zeile_phase[k], ]
+  j <- match(phasen$ende[k], jahre) + 1   # erstes Jahr nach der Kunstwiese
+  n <- 0
+  while (j <= length(jahre) && !is.na(x[j]) && x[j] != "Kunstwiese") {
+    n <- n + 1
+    j <- j + 1
+  }
+  data.frame(RELI = phasen$RELI[k], nachher = phasen$nachher[k], luecke = n,
+             rueckkehr = j <= length(jahre) && isTRUE(x[j] == "Kunstwiese"))
+}))
+luecken$typ <- typ[match(luecken$RELI, reli)]
+luecken_typ <- luecken[!is.na(luecken$typ), ]
+
+km_l_alle <- survfit(Surv(luecke, rueckkehr) ~ 1, data = luecken)
+km_l <- survfit(Surv(luecke, rueckkehr) ~ typ, data = luecken_typ)
+median_luecke <- summary(km_l_alle)$table[["median"]]
+median_typ <- setNames(summary(km_l)$table[, "median"], sub("^typ=", "", rownames(summary(km_l)$table)))
+
+# Anteil mit neuer Kunstwiese nach t Jahren ohne Kunstwiese (alle Phasen oder ein Typ)
+wieder_kw <- function(t, gruppe = NULL) {
+  if (is.null(gruppe)) return(1 - summary(km_l_alle, times = t, extend = TRUE)$surv)
+  s <- summary(km_l, times = t, extend = TRUE)
+  1 - s$surv[s$strata == paste0("typ=", gruppe)]
+}
+
+# Grafik nur für T3 und T4: die Typen, in denen die Kunstwiese zur Fruchtfolge gehört
+typen_kw <- levels(typ)[3:4]
+tau_typ <- tapply(luecken_typ$luecke, luecken_typ$typ, max)[typen_kw]
+s_l <- summary(km_l, times = 0:max(tau_typ), extend = TRUE)
+kurve_l <- data.frame(typ = sub("^typ=", "", s_l$strata), t = s_l$time, anteil = 1 - s_l$surv,
+                      unten = 1 - s_l$upper, oben = 1 - s_l$lower, n_risk = s_l$n.risk)
+kurve_l <- kurve_l[kurve_l$typ %in% typen_kw, ]
+kurve_l <- kurve_l[kurve_l$t <= tau_typ[kurve_l$typ], ]   # Kurve bis zur längsten Lücke des Typs
+kurve_l$typ <- factor(kurve_l$typ, typen_kw)
+farben_l <- setNames(c(farben[["Dauergrünland"]], farben[["Kunstwiese"]]), typen_kw)
+# Schrift: das helle Kunstwiesen-Grün ist als Text zu schwach, deshalb dunkler
+schrift_l <- setNames(c(farben[["Dauergrünland"]], "#4a8a24"), typen_kw)
+
+# Stufen: Band, Wert an der Stufe und Anzahl unter Beobachtung gelten bis zum nächsten Jahr
+stufen_l <- kurve_l[kurve_l$t < tau_typ[as.character(kurve_l$typ)], ]
+werte_l <- stufen_l[stufen_l$t >= 1, ]
+werte_l$vjust <- ifelse(werte_l$typ == typen_kw[1], -0.7, 1.7)   # T3 über, T4 unter der Stufe
+stufen_l$y_risk <- ifelse(stufen_l$typ == typen_kw[1], -0.13, -0.19)
+# Ende der Kurven: letzter Wert, Name und Anzahl Phasen
+ende_l <- kurve_l[kurve_l$t == tau_typ[as.character(kurve_l$typ)], ]
+ende_l$label <- sprintf("%.0f %%  %s\n(%s Phasen)", 100 * ende_l$anteil, ende_l$typ,
+                        trimws(tausender(as.integer(table(luecken_typ$typ)[as.character(ende_l$typ)]))))
+# Median: T3 links oben, T4 rechts unten beschriftet
+med_l <- data.frame(typ = factor(typen_kw, typen_kw), median = median_typ[typen_kw],
+                    hjust = c(1, 0), vjust = c(-0.5, 1.5), dx = c(-0.12, 0.12))
+
+ggplot(kurve_l, aes(t, anteil, colour = typ)) +
+  geom_rect(data = stufen_l, aes(xmin = t, xmax = t + 1, ymin = unten, ymax = oben, fill = typ),
+            inherit.aes = FALSE, alpha = 0.2) +
+  geom_step(linewidth = 1.2) +
+  geom_point(data = ende_l, size = 2.2) +
+  geom_text(data = werte_l, aes(t + 0.5, label = sprintf("%.0f %%", 100 * anteil), vjust = vjust),
+            size = 3.1, colour = schrift_l[as.character(werte_l$typ)]) +
+  geom_text(data = ende_l, aes(x = t + 0.15, label = label), hjust = 0, size = 3.1,
+            lineheight = 0.95, colour = schrift_l[as.character(ende_l$typ)]) +
+  # Median
+  geom_hline(yintercept = 0.5, colour = "grey50", linetype = "dotted") +
+  geom_segment(data = med_l, aes(x = median, xend = median, y = 0.5, yend = 0),
+               colour = "grey30", linetype = "dashed") +
+  geom_point(data = med_l, aes(median, 0.5), size = 3, colour = "grey15") +
+  geom_label(data = med_l, aes(median + dx, 0.5, label = sprintf("Median %s: %g Jahre",
+                                                                 substr(typ, 1, 2), median),
+                               hjust = hjust, vjust = vjust),
+             size = 3.1, fill = "white", border.colour = NA, colour = "grey15") +
+  # Anzahl unter Beobachtung unter der x-Achse
+  geom_text(data = stufen_l, aes(t + 0.5, y_risk, label = tausender(n_risk)), size = 2.6,
+            colour = schrift_l[as.character(stufen_l$typ)]) +
+  annotate("text", x = -0.1, y = -0.16, label = "unter Beobachtung:", hjust = 1, size = 2.7,
+           colour = "grey45") +
+  scale_colour_manual(values = farben_l, guide = "none") +
+  scale_fill_manual(values = farben_l, guide = "none") +
+  scale_x_continuous(breaks = 0:max(tau_typ), expand = c(0, 0)) +
+  scale_y_continuous(labels = function(x) paste0(round(100 * x), " %"),
+                     breaks = seq(0, 1, 0.25), expand = expansion(mult = c(0, 0.05))) +
+  coord_cartesian(xlim = c(0, max(tau_typ)), ylim = c(0, 1), clip = "off") +
+  labs(title = sprintf("Langjährige Kunstwiese kehrt nach %g Jahren zurück, im Futterbau nach %g",
+                       median_typ[[typen_kw[1]]], median_typ[[typen_kw[2]]]),
+       subtitle = paste0("Anteil der Flächen mit erneuter Kunstwiese nach t Jahren, wenn auf die ",
+                         "Kunstwiese eine Ackerkultur folgt\n",
+                         "Kaplan-Meier-Schätzung mit 95 %-Band; Jahresangaben im Titel: Median"),
+       caption = daten_quelle,
+       x = "Jahre seit letzter Kunstwiese", y = "wieder Kunstwiese") +
+  thema +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5, colour = "grey30", lineheight = 1.1),
+        plot.caption = element_text(colour = "grey45", size = 8, margin = margin(t = 10)),
+        plot.caption.position = "plot",
+        panel.grid.major.x = element_blank(),
+        axis.text = element_text(colour = "grey20"),
+        axis.title = element_text(colour = "grey30", size = 9),
+        axis.title.x = element_text(margin = margin(t = 60)),
+        plot.margin = margin(5.5, 170, 5.5, 75))
+```
+
+Kennzahlen pro Fruchtfolgetyp (nur Kunstwiesen, auf die eine Ackerkultur folgt):
+
+```{r}
+# Kennzahlen einer Gruppe von Lücken (eigene Kaplan-Meier-Schätzung pro Gruppe)
+kennzahlen_luecke <- function(name, d) {
+  km_d <- survfit(Surv(luecke, rueckkehr) ~ 1, data = d)
+  med <- summary(km_d)$table[["median"]]
+  anteil <- 1 - summary(km_d, times = c(2, 4), extend = TRUE)$surv
+  data.frame(Typ = name, Phasen = nrow(d), `wieder Kunstwiese` = sum(d$rueckkehr),
+             `Median (Jahre)` = ifelse(is.na(med), "–", format(med)),
+             `nach 2 Jahren` = sprintf("%.0f %%", 100 * anteil[1]),
+             `nach 4 Jahren` = sprintf("%.0f %%", 100 * anteil[2]), check.names = FALSE)
+}
+
+typen_uebrige <- setdiff(levels(typ), typen_kw)
+rbind(
+  do.call(rbind, lapply(levels(typ), \(g) kennzahlen_luecke(g, luecken_typ[luecken_typ$typ == g, ]))),
+  kennzahlen_luecke("Übrige Typen (T1, T2, T5–T8)", luecken_typ[luecken_typ$typ %in% typen_uebrige, ]),
+  kennzahlen_luecke("Alle (inkl. Punkte ohne Typ)", luecken)
+) |> knitr::kable(row.names = FALSE, format.args = list(big.mark = "'"))
+```
+
+Beobachtete Länge der abgeschlossenen Lücken (Kunstwiese → *n* Jahre ohne Kunstwiese → Kunstwiese). Kurze Lücken sind hier übervertreten, weil lange Lücken in 9 Jahren seltener vollständig beobachtet werden; massgebend für die Dauer ist die Kaplan-Meier-Schätzung oben.
+
+```{r}
+abgeschlossen <- luecken[luecken$rueckkehr, ]
+data.frame(table(abgeschlossen$luecke)) |>
+  transform(Anteil = sprintf("%.1f %%", 100 * Freq / sum(Freq))) |>
+  setNames(c("Lücke (Jahre)", "Phasen", "Anteil")) |>
+  knitr::kable(format.args = list(big.mark = "'"))
+```
+
+### 8.4 Was steht vor der Kunstwiese, was folgt danach?
 
 - **Vorkultur:** Phasen mit bekanntem Beginn.
 - **Folgenutzung:** Phasen mit beobachtetem Ende, auch solche mit unbekanntem Beginn.
@@ -1371,15 +1522,21 @@ top_vor <- head(anteil_vor, 3)
 top_nach <- head(anteil_nach, 3)
 nach3 <- prop.table(table(factor(unname(klasse3[beendet$nachher]), stufen3)))
 liste <- function(a) paste(sprintf("%s (%s)", names(a), fmt_anteil(as.numeric(a))), collapse = ", ")
+# Rückkehr der Kunstwiese (Abschnitt 8.3): Anteil von T3 und T4 an Phasen und Rückkehrfällen
+in_kw_typ <- luecken$typ %in% typen_kw
+anteil_phasen_kw <- mean(in_kw_typ)
+anteil_rueckkehr_kw <- sum(luecken$rueckkehr[in_kw_typ]) / sum(luecken$rueckkehr)
 ```
 
 **Wie lange bleiben temporäre Kunstwiesen durchschnittlich in einer Fruchtfolge bestehen und welche Kulturen treten davor und danach auf?**
 
 **Dauer.** Ausgewertet sind `r tausender(nrow(kw_bekannt))` Kunstwiesenphasen, deren Beginn zwischen 2018 und 2025 beobachtet ist (Abschnitt 8.2). Eine temporäre Kunstwiese besteht im Median `r format(median_dauer)` Jahre. Die mittlere Dauer beträgt mindestens `r sprintf("%.1f", mittel_dauer)` Jahre (restricted mean bis `r tau` Jahre). Nach einem Jahr bestehen noch `r fmt_anteil(noch_bestehend(1))` der Kunstwiesen, nach zwei Jahren `r fmt_anteil(noch_bestehend(2))`, nach drei Jahren `r fmt_anteil(noch_bestehend(3))` und nach fünf Jahren `r fmt_anteil(noch_bestehend(5))`. Die meisten temporären Kunstwiesen bleiben also nur ein bis drei Jahre in der Fruchtfolge; ein kleiner Teil wird deutlich länger genutzt.
 
-**Davor.** Die häufigsten Vorkulturen sind `r liste(top_vor)` (Abschnitt 8.3). Die Kunstwiese wird also meist nach einer Ackerkultur angesät.
+**Davor.** Die häufigsten Vorkulturen sind `r liste(top_vor)` (Abschnitt 8.4). Die Kunstwiese wird also meist nach einer Ackerkultur angesät.
 
 **Danach.** Die häufigsten Folgenutzungen sind `r liste(top_nach)`. Zusammengefasst kehren `r fmt_anteil(nach3[["Fruchtfolgefläche"]])` der beendeten Kunstwiesen in eine Ackerkultur zurück, `r fmt_anteil(nach3[["Dauergrünland"]])` gehen in Dauergrünland über und `r sprintf("%.1f %%", 100 * nach3[["Andere Nutzung"]])` in eine andere Nutzung. Die häufigste vollständige Abfolge ist `r names(kombi)[1]` (`r sprintf("%.1f %%", 100 * kombi[[1]] / nrow(komplett))` der abgeschlossenen Phasen).
+
+**Rückkehr.** Folgt auf die Kunstwiese eine Ackerkultur, wird sie oft nach einer Pause wieder angelegt (Abschnitt 8.3). Von diesen `r tausender(nrow(luecken))` Phasen kehrt die Kunstwiese in `r tausender(sum(luecken$rueckkehr))` Fällen bis 2025 zurück; der Median der Pause beträgt `r format(median_luecke)` Jahre. Die Rückkehr hängt stark vom Fruchtfolgetyp ab: Bei **`r typen_kw[2]`** ist die Kunstwiese fester Teil der Fruchtfolge und kehrt im Median nach `r format(median_typ[[typen_kw[2]]])` Jahren zurück (nach vier Jahren bei `r fmt_anteil(wieder_kw(4, typen_kw[2]))` der Flächen). Bei **`r typen_kw[1]`** liegt der Ackerbau nur als kurzer Unterbruch zwischen den Kunstwiesen; der Median beträgt `r format(median_typ[[typen_kw[1]]])` Jahre, und nach zwei Jahren ist bei `r fmt_anteil(wieder_kw(2, typen_kw[1]))` der Flächen wieder Kunstwiese angelegt. Diese beiden Typen stellen `r fmt_anteil(anteil_phasen_kw)` der Phasen und `r fmt_anteil(anteil_rueckkehr_kw)` der Rückkehrfälle. In den übrigen Typen kehrt die Kunstwiese selten zurück, was wegen der Typdefinition (weniger als 25 % Kunstwiese) zu erwarten ist.
 
 **Grenzen.**
 
