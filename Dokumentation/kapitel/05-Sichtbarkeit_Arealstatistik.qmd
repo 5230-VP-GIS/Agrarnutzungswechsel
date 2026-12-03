@@ -1,5 +1,0 @@
-# Sichtbarkeit Arealstatistik {#sec-Sichtbarkeit_Arealstatistik .unnumbered}
-
-<!--
-
--->

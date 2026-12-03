@@ -1,6 +1,0 @@
-# Datenkontrolle {#sec-datenkontrolle .unnumbered}
-
-<!--
-
--->
-
