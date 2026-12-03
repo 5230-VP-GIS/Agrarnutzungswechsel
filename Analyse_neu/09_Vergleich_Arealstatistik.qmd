@@ -183,6 +183,25 @@ ergebnis_2017 <- berechne_uebereinstimmung(vergleich_2017)
 
 print(ergebnis_2016)
 print(ergebnis_2017)
+
+# Referenz für 2016: beobachtete Kulturgruppe von 2017 übernehmen
+vergleich_referenz_2016 <- vergleich_2016 |>
+  st_drop_geometry() |>
+  filter(!is.na(Uebereinstimmung)) |>
+  left_join(
+    rename(zuordnung_gruppe_top1, AS17_Referenz = AS17_Rekonstruktion),
+    by = c("Kulturgruppe_2017" = "Kulturgruppe")
+  )
+
+ergebnis_referenz_2016 <- vergleich_referenz_2016 |>
+  summarise(
+    Anzahl_Punkte = n(),
+    Referenz_fehlt = sum(is.na(AS17_Referenz)),
+    Gleiche_AS17_Klasse = sum(AS17_Rekonstruktion == AS17_Referenz, na.rm = TRUE),
+    Andere_AS17_Klasse = sum(AS17_Rekonstruktion != AS17_Referenz, na.rm = TRUE)
+  )
+
+print(ergebnis_referenz_2016)
 ```
 
 ## 4. Konfusionsmatrizen
@@ -966,4 +985,25 @@ ggsave(
   plot = plot_karte_vergleich_2017,
   width = 25, height = 22,
   units = "cm", dpi = 300, bg = "white")
+
+library(magick)
+
+ordner <- here::here("Visualisierungen", "Kulturflächen_nach_Gemeinde")
+bild <- magick::image_read(
+  file.path(ordner, "Kulturflächen_Einführung_nach_Gemeinde.png"))
+
+
+kopf <- magick::image_crop(bild, "512x77+0+0")
+fuss <- magick::image_crop(bild, "512x15+0+2033")
+grenzen <- c(77, 566, 1055, 1544, 2033)
+
+for (i in seq_len(4)) {
+  ausschnitt <- magick::image_crop(
+    bild, sprintf("512x%d+0+%d", grenzen[i + 1] - grenzen[i], grenzen[i])
+  )
+  teil <- magick::image_append(c(kopf, ausschnitt, fuss), stack = TRUE)
+  magick::image_write(
+    teil, file.path(ordner, sprintf("Kulturflaechen_Gemeinden_%02d.png", i))
+  )
+}
 ```
