@@ -59,7 +59,7 @@ pfad_quelle_zh    <- here::here("data", "Landwirtschaftliche_Kulturflachen_-Arch
 pfad_v2           <- here::here("data", "lwb_nutzungsflaechen_v2_0_2056.gpkg")
 pfad_v3           <- here::here("data", "lwb_nutzungsflaechen_v3_0_2056.gpkg")
 layer_lwb         <- "nutzungsflaechen"
-pfad_klassen      <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen      <- here::here("Analyse", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_flaechen_zh  <- here::here("data", "Nutzungsflaechen_ZH_2056.gpkg")            # Ausgabe Schritt 2
 pfad_flaechen_nws <- here::here("data", "Nutzungsflaechen_NWS_2056.gpkg")           # Ausgabe Schritt 2
 

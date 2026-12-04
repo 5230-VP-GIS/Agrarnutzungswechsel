@@ -44,7 +44,7 @@ library(ggplot2)
 library(survival) # Kaplan-Meier
 
 pfad_punkte  <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
-pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen <- here::here("Analyse", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_ausgabe <- here::here("data", "Typisierung_Fruchtfolge_ZH.gpkg")
 
 # Parameter

@@ -20,7 +20,7 @@ Dieses Dokument zählt die Wechsel zwischen Kulturgruppen an Arealstatistik-Punk
 
 | Eingabe | Ausgabe |
 |------------------------------------|------------------------------------|
-| `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg` (Datenaufbereitung, Schritt 3) und die Zuordnungstabelle in `data/` | Absolute, vorwärts- und rückwärtsgerichtete Matrizen sowie einzelne Jahresübergänge in `Analyse/Uebergangsmatrizen/` und zwei Heatmaps in `Visualisierungen/` |
+| `data/Arealstatistik_Nutzungsflaechen_ZH.gpkg` (Datenaufbereitung, Schritt 3) und die Zuordnungstabelle in `Analyse/` | Absolute, vorwärts- und rückwärtsgerichtete Matrizen sowie einzelne Jahresübergänge in `Analyse/Uebergangsmatrizen/` und zwei Heatmaps in `Visualisierungen/` |
 
 Die Code-Zellen sind der Reihe nach auszuführen. Alle Pfade sind relativ zum Ordner dieses Dokuments.
 
@@ -38,7 +38,7 @@ library(ggplot2)
 
 pfad_punkte <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen <- here::here("Analyse", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
 pfad_visualisierung <- "Visualisierungen"
 jahre <- 2017:2025

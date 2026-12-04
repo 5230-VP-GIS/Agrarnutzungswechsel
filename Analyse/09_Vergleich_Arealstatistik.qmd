@@ -42,10 +42,10 @@ library(ggplot2)
 
 pfad_punkte <- here::here("data", "Arealstatistik_Nutzungsflaechen_ZH.gpkg")
 layer_punkte <- "arealstatistik_nutzungsflaechen"
-pfad_klassen <- here::here("Analyse_neu", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
+pfad_klassen <- here::here("Analyse", "Kulturflaechen_Nutzungskategorien_zugeordnet.csv")
 pfad_grenzen <- here::here("data", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
 pfad_matrizen <- here::here("Analyse", "Uebergangsmatrizen")
-pfad_modell <- here::here("Analyse", "08_Markov_Funktionen.R")
+pfad_modell <- here::here("Analyse", "06_Markov_Funktionen.R")
 pfad_rekonstruktion <- here::here("Analyse", "Rekonstruktion_2016", "Rekonstruktion_2016.rds")
 pfad_ausgabe <- here::here("Analyse", "Vergleich_Arealstatistik")
 pfad_visualisierung <- here::here("Visualisierungen", "Vergleich_Arealstatistik")
