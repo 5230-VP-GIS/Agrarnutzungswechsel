@@ -4,3 +4,9 @@
 .Ruserdata
 data/
 _alt/_alt_Data/
+
+# gerenderte Notebooks, werden ins Repo bericht kopiert
+html_githubpage/
+/.quarto/
+
+**/*.quarto_ipynb

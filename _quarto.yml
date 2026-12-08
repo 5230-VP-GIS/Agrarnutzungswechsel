@@ -1,0 +1,23 @@
+# Quarto-Projekt für die GitHub Page: `quarto render` rendert alle Notebooks in Analyse/
+# nach html_githubpage/. Von dort kopiert das Repo bericht sie auf die Website.
+project:
+  type: default
+  output-dir: html_githubpage
+  render:
+    - Analyse/01_Datenaufbereitung.qmd
+    - Analyse/02_Räumliche_Abdeckung_AS.qmd
+    - Analyse/03_Typisierung_ZH.qmd
+    - Analyse/05_Uebergangsmatrizen.qmd
+    - Analyse/06_Markov_Modell.qmd
+    - Analyse/07_Modellvalidierung_Zuerich.qmd
+    - Analyse/08_Rekonstruktion_2016.qmd
+    - Analyse/09_Vergleich_Arealstatistik.qmd
+
+format:
+  html:
+    include-before-body:
+      text: |
+        <div style="background:#193871;color:#fff;padding:.4rem 1rem;font-size:.9rem;">
+          Arbeitsschritte zum Projektbericht 5230 &middot;
+          <a href="https://5230-vp-gis.github.io/bericht/" style="color:#fff;font-weight:bold;">&larr; Zurück zum Bericht</a>
+        </div>
