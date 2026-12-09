@@ -988,18 +988,25 @@ ggsave(
 
 library(magick)
 
-ordner <- here::here("Visualisierungen", "Kulturflächen_nach_Gemeinde")
+ordner <- here::here("Visualisierungen", "Kulturflächen_nach_Gemeinde")
 bild <- magick::image_read(
   file.path(ordner, "Kulturflächen_Einführung_nach_Gemeinde.png"))
 
 
-kopf <- magick::image_crop(bild, "512x77+0+0")
-fuss <- magick::image_crop(bild, "512x15+0+2033")
-grenzen <- c(77, 566, 1055, 1544, 2033)
+# Die Zuschnittwerte beziehen sich auf eine Bildbreite von 512 px
+# und werden auf die tatsächliche Bildgrösse skaliert.
+info <- magick::image_info(bild)
+faktor <- info$width / 512
+grenzen <- round(c(77, 566, 1055, 1544, 2033) * faktor)
+
+kopf <- magick::image_crop(bild, sprintf("%dx%d+0+0", info$width, grenzen[1]))
+fuss <- magick::image_crop(
+  bild, sprintf("%dx%d+0+%d", info$width, info$height - grenzen[5], grenzen[5])
+)
 
 for (i in seq_len(4)) {
   ausschnitt <- magick::image_crop(
-    bild, sprintf("512x%d+0+%d", grenzen[i + 1] - grenzen[i], grenzen[i])
+    bild, sprintf("%dx%d+0+%d", info$width, grenzen[i + 1] - grenzen[i], grenzen[i])
   )
   teil <- magick::image_append(c(kopf, ausschnitt, fuss), stack = TRUE)
   magick::image_write(
